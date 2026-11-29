@@ -234,6 +234,18 @@ enum Demo {
         ])
     }
 
+    static let vorssaintSync = VorssaintSyncSnapshot(
+        todos: [
+            VorssaintTodo(id: 1, title: "Verify Antigravity Hydrogen morning briefs", done: false, created_ms: 1_781_921_471_529, updated_ms: 1_781_921_471_529, due: "", time: "", priority: 1, minutes: 0, profile: "Personal", source: "vorssaint", by_agent: false),
+            VorssaintTodo(id: 2, title: "Review /round multi-provider critic scores", done: true, created_ms: 1_781_921_491_102, updated_ms: 1_781_921_491_102, due: "", time: "", priority: 2, minutes: 0, profile: "Personal", source: "baryon-phone", by_agent: false),
+        ],
+        notes: [
+            VorssaintNote(id: "demo-note-1", name: "Research", text: "Optimize Baryon research harness and Gemma 4 RSI loop.", updatedAt: ago(15), updatedMs: Date.now.timeIntervalSince1970 * 1000),
+            VorssaintNote(id: "demo-note-2", name: "Projects Backlog", text: "# Projects Backlog\n- Sync Vorssaint notes & tasks to iPhone", updatedAt: ago(120), updatedMs: Date.now.timeIntervalSince1970 * 1000 - 7_200_000),
+        ],
+        updatedAt: ago(1)
+    )
+
     // The experiment tracker (RunsView.swift).
     static var runsProjects: RunsProjects {
         RunsProjects(projects: [RunProject(folder: "/Users/demo/Github/tiny-gpt", title: "tiny-gpt", kind: "project", count: 3, latest: ago(20), running: 1),

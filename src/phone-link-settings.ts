@@ -220,7 +220,7 @@ export function setupPhoneLinkSettings({ api, root }: SetupPhoneLinkSettingsOpti
       field('Quiet from', clock(c.quietFrom, value => { void save({ checkIns: { quietFrom: value } }); })), field('Until', clock(c.quietTo, value => { void save({ checkIns: { quietTo: value } }); })),
       field('Tell me about', topics));
     parts.push(fields);
-    parts.push(element('p', 'automation-note', 'Each morning, a short brief: your day’s calendar, email that needs you, and what your work sessions did.'));
+    parts.push(element('p', 'automation-note', 'Each morning, a short brief powered by Antigravity Hydrogen: your day’s calendar, email that needs you, and what your work sessions did.'));
     parts.push(row('Morning brief', b.enabled ? `On, at ${b.time}${view.lastBrief ? `; last sent ${view.lastBrief}` : ''}` : 'Off',
       [clock(b.time, value => { void save({ brief: { time: value } }); }),
        button(b.enabled ? 'Turn off' : 'Turn on', () => { void save({ brief: { enabled: !b.enabled } }); }, b.enabled ? 'quiet' : 'primary'),

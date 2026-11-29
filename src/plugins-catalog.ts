@@ -29,6 +29,13 @@ export interface PluginMcpTemplate {
   readonly target: string;
 }
 
+export interface PluginAppInstaller {
+  readonly bundled?: boolean;
+  readonly defaultFormula?: string;
+  readonly defaultRepoName?: string;
+  readonly brewDeps?: readonly string[];
+}
+
 export interface PluginEntry {
   readonly id: string;
   readonly shelf: PluginShelfId;
@@ -44,6 +51,7 @@ export interface PluginEntry {
   readonly googleAuth?: boolean;
   readonly authUrl?: string;
   readonly mcp?: PluginMcpTemplate;
+  readonly appInstaller?: PluginAppInstaller;
 }
 
 export interface GoogleServiceLiveStatus {
@@ -305,6 +313,78 @@ export const PLUGIN_CATALOG: readonly PluginEntry[] = Object.freeze([
     kind: 'mcp-template',
     mcp: Object.freeze({ name: 'github', kind: 'url', target: 'https://api.githubcopilot.com/mcp/' }),
     keywords: ['github', 'git', 'repos', 'pr', 'pull requests', 'ci', 'mcp'],
+  }),
+  Object.freeze({
+    id: 'graviton',
+    shelf: 'future',
+    name: 'Graviton',
+    description: 'Native macOS Linux containers, VMs, Compose stacks, logs, images, and multi-host control.',
+    icon: 'graviton',
+    kind: 'mcp-template',
+    featured: true,
+    mcp: Object.freeze({ name: 'graviton', kind: 'command', target: '~/.local/bin/graviton-mcp' }),
+    appInstaller: Object.freeze({ bundled: true, defaultFormula: 'graviton', defaultRepoName: 'graviton' }),
+    keywords: ['graviton', 'containers', 'docker', 'vm', 'compose', 'images', 'mcp'],
+  }),
+  Object.freeze({
+    id: 'neutrino',
+    shelf: 'future',
+    name: 'Neutrino',
+    description: 'Self-hosted Git forge, pull requests, stacked diffs, CI workflow runs, mirrors, and Vault.',
+    icon: 'neutrino',
+    kind: 'mcp-template',
+    featured: true,
+    mcp: Object.freeze({ name: 'neutrino', kind: 'command', target: '~/.local/bin/neutrino-mcp' }),
+    appInstaller: Object.freeze({ bundled: true, defaultFormula: 'neutrino', defaultRepoName: 'neutrino' }),
+    keywords: ['neutrino', 'git', 'prs', 'pull requests', 'ci', 'vault', 'mcp'],
+  }),
+  Object.freeze({
+    id: 'stratus',
+    shelf: 'future',
+    name: 'Stratus',
+    description: 'Google Cloud projects, Cloud Run, Compute & GKE, Storage buckets, BigQuery, Cloud SQL, Firebase, Logs, and IAM.',
+    icon: 'stratus',
+    kind: 'mcp-template',
+    featured: true,
+    mcp: Object.freeze({ name: 'stratus', kind: 'command', target: '~/.local/bin/stratus --mcp' }),
+    appInstaller: Object.freeze({ defaultFormula: 'stratus', defaultRepoName: 'stratus' }),
+    keywords: ['stratus', 'gcp', 'google cloud', 'cloud run', 'bigquery', 'storage', 'firebase', 'iam', 'mcp'],
+  }),
+  Object.freeze({
+    id: 'nexus',
+    shelf: 'future',
+    name: 'Nexus',
+    description: 'Home GPU & Apple Silicon cluster: Fleet nodes, Silicon telemetry, jobs & tickets, inference models, and artifacts.',
+    icon: 'nexus',
+    kind: 'mcp-template',
+    featured: true,
+    mcp: Object.freeze({ name: 'nexus', kind: 'command', target: '~/.local/bin/nexus-mcp' }),
+    appInstaller: Object.freeze({ defaultFormula: 'nexus-mcp', defaultRepoName: 'nexus' }),
+    keywords: ['nexus', 'cluster', 'gpu', 'cuda', 'apple silicon', 'jobs', 'inference', 'mcp'],
+  }),
+  Object.freeze({
+    id: 'proton',
+    shelf: 'future',
+    name: 'Proton',
+    description: 'Proton code editor library: local BM25 search and citations across your project notes, papers, PDFs, and workspace files.',
+    icon: 'proton',
+    kind: 'mcp-template',
+    featured: true,
+    mcp: Object.freeze({ name: 'proton', kind: 'command', target: '/Applications/Proton.app/Contents/Resources/proton-mcp' }),
+    appInstaller: Object.freeze({ defaultFormula: 'proton', defaultRepoName: 'Proton' }),
+    keywords: ['proton', 'editor', 'ide', 'code', 'notes', 'papers', 'pdf', 'search', 'bm25', 'mcp'],
+  }),
+  Object.freeze({
+    id: 'quark',
+    shelf: 'future',
+    name: 'Quark',
+    description: 'Quark PDF reader & library: search and read books, inspect shelves, extract PDF pages, list LaTeX/writing projects, and open or print documents.',
+    icon: 'quark',
+    kind: 'mcp-template',
+    featured: true,
+    mcp: Object.freeze({ name: 'quark', kind: 'command', target: '~/.local/bin/quark-mcp' }),
+    appInstaller: Object.freeze({ bundled: true, defaultFormula: 'quark', defaultRepoName: 'quark', brewDeps: Object.freeze(['poppler']) }),
+    keywords: ['quark', 'pdf', 'books', 'library', 'reader', 'latex', 'tex', 'papers', 'documents', 'mcp'],
   }),
   Object.freeze({
     id: 'slack',

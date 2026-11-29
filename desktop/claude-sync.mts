@@ -31,6 +31,10 @@ import {
   IMPORTED_MODE, importSignature, planImport, projectName, workFolderFor,
   type ConvertSessionsOptions, type ConvertSessionsResult, type ImportManifestEntry, type SessionGroup,
 } from './claude-import.mjs';
+import {
+  ANTIGRAVITY_MODE, CODEX_MODE, convertAntigravitySessions, convertCodexSessions,
+  findAntigravitySessions, findCodexSessions,
+} from './external-session-import.mjs';
 import type { FaceDevice, FaceHttpLink } from './face-link.mjs';
 import { inNotebook } from './sessions.mjs';
 import { NO_CONNECTOR, TYPED_KINDS, designViewer, docPage, type CanvasInput, type TypedKind } from './typed-pages.mjs';
@@ -50,7 +54,7 @@ export const LIMITS = Object.freeze({ plan: 8 * 1024 * 1024, chat: 32 * 1024 * 1
 // network moves in that time; a bigger page goes without its biggest files, and a bigger upload stays on the MacBook.
 // Something that failed three times isn't sent again until Fairy starts anew, so a slow link doesn't resend it all day.
 const PAGE_BODY = 24 * 1024 * 1024, MAX_ASSET = 32 * 1024 * 1024, MAX_PAGE_FILES = 255, SEND_TRIES = 3;
-const CHAT_ID = /^cc-[a-z0-9-]{1,60}$/, SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/, BLOB_ID = /^[0-9a-f]{32}$/, BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const CHAT_ID = /^(?:cc|agy|cdx)-[a-z0-9-]{1,60}$/, SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/, BLOB_ID = /^[0-9a-f]{32}$/, BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const MAIN_EXT: readonly string[] = ['.html', '.htm', '.md'];
 const CODEX_EXT: readonly string[] = ['.html', '.htm', '.md', '.pdf', '.png', '.jpg', '.jpeg', '.webp'];
 const failure = (status: number, message: string): Error & { status: number } => Object.assign(new Error(message), { status });
@@ -483,15 +487,18 @@ const cleanRow = (row: unknown): CleanActivityRow | null => {
   return { id: text(String(r.id ?? ''), 100), tool: r.tool.slice(0, 60), status: r.status === 'done' ? 'done' : 'failed', summary: text(r.summary, 400),
     ...(typeof r.reason === 'string' ? { reason: r.reason.slice(0, 300) } : {}), ...(typeof r.output === 'string' ? { output: r.output.slice(0, 2000) } : {}) };
 };
+const VALID_IMPORT_MODES = new Set([IMPORTED_MODE, ANTIGRAVITY_MODE, CODEX_MODE]);
+
 // A chat's turns as the import makes them: who said it, what, when, and for a reply its steps. Nothing else is kept.
-export function cleanHistory(value: unknown): CleanHistoryEntry[] {
+export function cleanHistory(value: unknown, defaultMode = IMPORTED_MODE): CleanHistoryEntry[] {
   if (!Array.isArray(value)) return [];
   const out: CleanHistoryEntry[] = [];
   for (const entry of value.slice(-1000)) {
     if (!entry || typeof entry !== 'object') continue;
     const e = entry as Record<string, unknown>;
     if ((e.role !== 'user' && e.role !== 'assistant') || typeof e.content !== 'string') continue;
-    const one: CleanHistoryEntry = { role: e.role, content: e.content.slice(0, 70000), at: text(e.at, 40), mode: IMPORTED_MODE };
+    const mode = typeof e.mode === 'string' && VALID_IMPORT_MODES.has(e.mode) ? e.mode : defaultMode;
+    const one: CleanHistoryEntry = { role: e.role, content: e.content.slice(0, 70000), at: text(e.at, 40), mode };
     if (e.role === 'assistant' && Array.isArray(e.activity)) { const rows = e.activity.slice(-200).map(cleanRow).filter((row): row is CleanActivityRow => Boolean(row)); if (rows.length) one.activity = rows; }
     out.push(one);
   }
@@ -588,7 +595,9 @@ export class ClaudeSyncReceiver {
       // Checked again: you may have carried on with it here since the plan.
       if (this.busy(id)) return { result: 'kept' };
       if (known && known.turns > 0) { const session = this.sessionById(id); if (!session || session.turns !== known.turns) return { result: 'kept' }; }
-      const history = cleanHistory(body.history);
+      const from = id.startsWith('agy-') ? ANTIGRAVITY_MODE : id.startsWith('cdx-') ? CODEX_MODE : IMPORTED_MODE;
+      const fallbackTitle = from === ANTIGRAVITY_MODE ? 'Antigravity chat' : from === CODEX_MODE ? 'Codex chat' : 'Claude Code chat';
+      const history = cleanHistory(body.history, from);
       if (!history.some(entry => entry.role === 'user')) {
         if (!(known && known.turns > 0)) { manifest[id] = { signature: signature.slice(0, 20_000), turns: 0 }; await this.writeJSON(this.files.manifest, manifest); }
         return { result: 'skipped' };
@@ -599,8 +608,8 @@ export class ClaudeSyncReceiver {
       const imported = body.imported && typeof body.imported === 'object' ? (body.imported as { project?: unknown }) : null;
       const project = text(imported?.project, 120) || projectName(cwd);
       const existed = Boolean(this.sessionById(id));
-      await this.sessions!.addImported([{ id, turns: history.length, title: text(body.title, 200) || 'Claude Code chat', createdAt: history[0]!.at, updatedAt: history.at(-1)!.at,
-        imported: { from: IMPORTED_MODE, project, turns: history.length, ...(cwd && inNotebook(cwd) ? { notebook: true } : {}) }, ...(folder ? { work: { folder, permission: 'ask' } } : {}) }]);
+      await this.sessions!.addImported([{ id, turns: history.length, title: text(body.title, 200) || fallbackTitle, createdAt: history[0]!.at, updatedAt: history.at(-1)!.at,
+        imported: { from, project, turns: history.length, ...(cwd && inNotebook(cwd) ? { notebook: true } : {}) }, ...(folder ? { work: { folder, permission: 'ask' } } : {}) }]);
       manifest[id] = { signature: signature.slice(0, 20_000), turns: history.length };
       await this.writeJSON(this.files.manifest, manifest);
       return { result: existed ? 'updated' : 'added' };
@@ -1139,6 +1148,53 @@ export class ClaudeSyncSender {
       else counts.failed++;
     }
     return counts;
+  }
+  private async syncExternalSessions(
+    sourceLabel: string,
+    groups: SessionGroup[],
+    convert: typeof convertAntigravitySessions,
+    { manual = true }: { manual?: boolean } = {},
+  ): Promise<{ total: number; added: number; updated: number; kept: number; failed: number }> {
+    const out = { total: groups.length, added: 0, updated: 0, kept: 0, failed: 0 };
+    if (!groups.length) return out;
+    const quiet = this.now() - (manual ? 0 : SETTLED_MS);
+    const eligible = groups.filter(group => group.files.every(file => file.mtimeMs <= quiet));
+    if (!eligible.length) return out;
+    const { todo = [], kept = 0 } = (await this.post('/v1/face/claude/plan-chats', { groups: eligible.map(group => ({ id: group.id, signature: importSignature(group) })) }, 120_000)) as { todo?: string[]; kept?: number };
+    out.kept = kept;
+    const wanted = new Set(todo), building = eligible.filter(group => wanted.has(group.id));
+    if (!building.length) return out;
+    this.step(`Reading ${building.length} ${sourceLabel} ${building.length === 1 ? 'chat' : 'chats'}…`);
+    await mkdir(this.stageDir, { recursive: true, mode: 0o700 });
+    const { chats, failed } = await convert({ todo: building, sessionsDir: this.stageDir, dataDir: '' });
+    out.failed += failed.length;
+    const skipped = chats.filter(chat => !chat.turns).map(({ id, signature }) => ({ id, signature }));
+    for (let i = 0; i < skipped.length; i += 1000) await this.post('/v1/face/claude/skipped', { chats: skipped.slice(i, i + 1000) }, 60_000);
+    let sent = 0;
+    const ready = chats.filter(one => one.turns);
+    for (const chat of ready) {
+      const file = join(this.stageDir, `${chat.id}.json`);
+      this.step(`Sending ${sourceLabel} chats: ${++sent} of ${ready.length}`);
+      const sendOne = async () => this.post('/v1/face/claude/chat',
+        { id: chat.id, signature: chat.signature, title: chat.title, cwd: chat.cwd, imported: chat.imported, history: JSON.parse(await this.read(file, 'utf8')) }, 120_000) as Promise<{ result?: string }>;
+      const answer = manual ? await sendOne().catch((error: unknown) => { this.log(`${sourceLabel} chat import (${chat.id}): ${errMsg(error)}`); return null; }) : await this.attempt(`chat ${chat.id} ${chat.signature}`, sendOne);
+      await rm(file, { force: true }).catch(() => {});
+      if (answer?.result === 'added') out.added++;
+      else if (answer?.result === 'updated') out.updated++;
+      else if (answer?.result === 'kept') out.kept++;
+      else if (!answer) out.failed++;
+    }
+    return out;
+  }
+  async syncAntigravitySessions({ brainDir = this.brainDir, manual = true }: { brainDir?: string; manual?: boolean } = {}): Promise<{ total: number; added: number; updated: number; kept: number; failed: number }> {
+    const dir = brainDir || join(homedir(), '.gemini', 'antigravity', 'brain');
+    const { groups } = await findAntigravitySessions({ brainDir: dir });
+    return this.syncExternalSessions('Antigravity', groups, convertAntigravitySessions, { manual });
+  }
+  async syncCodexSessions({ codexDir = this.codexDir, manual = true }: { codexDir?: string; manual?: boolean } = {}): Promise<{ total: number; added: number; updated: number; kept: number; failed: number }> {
+    const dir = codexDir || join(homedir(), '.codex');
+    const { groups } = await findCodexSessions({ codexDir: dir });
+    return this.syncExternalSessions('ChatGPT Codex', groups, convertCodexSessions, { manual });
   }
   async go({ manual }: { manual: boolean }): Promise<ClaudeSyncCounts> {
     const counts: ClaudeSyncCounts = { chatsAdded: 0, chatsUpdated: 0, chatsKept: 0, pagesCopied: 0, pagesFetched: 0, pagesFailed: 0, pagesOnline: 0, typedCopied: 0, docsExported: 0, files: 0 };

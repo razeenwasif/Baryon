@@ -12,6 +12,7 @@ struct MakeView: View {
 
     enum HubSection: String, CaseIterable {
         case usage = "Usage"
+        case notes = "Notes"
         case research = "Research"
         case analytics = "Analytics"
         case boards = "Boards"
@@ -65,6 +66,7 @@ struct MakeView: View {
 
                 switch section {
                 case .usage: UsageView()
+                case .notes: VorssaintNotesSectionView()
                 case .research: ResearchSectionView()
                 case .analytics: AnalyticsSectionView()
                 case .boards: BoardsSectionView()

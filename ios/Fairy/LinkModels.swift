@@ -643,3 +643,45 @@ struct BoardDetail: Codable, Equatable {
     var background: String
     var elements: [Element]
 }
+
+// MARK: - Vorssaint Notes & Tasks (/v1/vorssaint-sync, /v1/vorssaint-todo, /v1/vorssaint-note)
+struct VorssaintTodo: Codable, Identifiable, Equatable {
+    var id: Int64
+    var title: String
+    var done: Bool
+    var created_ms: Int64
+    var updated_ms: Int64
+    var due: String
+    var time: String
+    var priority: Int
+    var minutes: Int
+    var profile: String
+    var source: String
+    var by_agent: Bool
+}
+
+struct VorssaintNote: Codable, Identifiable, Equatable, Hashable {
+    var id: String
+    var name: String
+    var text: String
+    var updatedAt: String
+    var updatedMs: Double
+}
+
+struct VorssaintSyncSnapshot: Codable, Equatable {
+    var todos: [VorssaintTodo]
+    var notes: [VorssaintNote]
+    var updatedAt: String
+}
+
+struct VorssaintTodoReply: Codable, Equatable {
+    var todo: VorssaintTodo?
+    var deleted: Bool?
+    var todos: [VorssaintTodo]
+}
+
+struct VorssaintNoteReply: Codable, Equatable {
+    var note: VorssaintNote?
+    var deleted: Bool?
+    var notes: [VorssaintNote]
+}

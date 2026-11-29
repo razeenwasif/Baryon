@@ -1,4 +1,4 @@
-/* Integrated full-screen Neutrino workspace: Usage-page borderless Obsidian aesthetic on #08080a. */
+/* Integrated full-screen Neutrino workspace styled like the native macOS Neutrino app. */
 
 html:not(.floating){
   &.neutrino-open main,&.neutrino-open.home main{grid-template-rows:minmax(0,1fr)}
@@ -7,16 +7,18 @@ html:not(.floating){
 }
 
 #neutrino-view{
-  --nv-bg:#030304;
-  --nv-card:#0b0b0e;
-  --nv-raised:#16161b;
+  --nv-bg:#000;
+  --nv-sidebar:#000;
+  --nv-card:#000;
+  --nv-raised:#0a0a0c;
   --nv-ink:#f4f4f6;
   --nv-soft:#d5d8e2;
   --nv-dim:#8e8e99;
-  --nv-muted:#6e6e77;
-  --nv-line:rgba(255,255,255,.05);
-  --nv-accent:#3e5aec;
-  --nv-accent-soft:#9fb2ff;
+  --nv-muted:#666873;
+  --nv-line:transparent;
+  --nv-accent:#7b8cff;
+  --nv-accent-solid:#5b6ef5;
+  --nv-accent-soft:#aeb9ff;
   --nv-emerald:#34d399;
   --nv-sky:#38bdf8;
   --nv-amber:#f59e0b;
@@ -29,83 +31,421 @@ html:not(.floating){
   min-height:0;
   margin-left:-52px;
   padding-left:52px;
+  padding-right:46px;
   overflow:hidden;
   background:var(--nv-bg);
   color:var(--nv-ink);
   font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  font-size:13.5px;
+  font-size:13px;
   line-height:1.45;
 }
 #neutrino-view[hidden]{display:none}
 #neutrino-view :where(*){box-sizing:border-box}
-#neutrino-view :where(h1,h2,h3,p){margin:0}
+#neutrino-view :where(h1,h2,h3,h4,p){margin:0}
 #neutrino-view :where(button){font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;box-shadow:none}
 #neutrino-view :where(button:disabled){opacity:.48;cursor:default}
 #neutrino-view :where(button):focus-visible{outline:2px solid var(--nv-accent-soft);outline-offset:2px}
 #neutrino-view :where(input,select,textarea){
   font:inherit;
   color:var(--nv-ink);
-  background:#111114;
-  border:1px solid transparent;
+  background:#050507;
+  border:0;
   border-radius:8px;
+  outline:none;
 }
 #neutrino-view :where(input,select,textarea):focus{
-  outline:none;
-  border-color:rgba(159,178,255,.45);
-  background:rgba(255,255,255,.05);
+  background:#0a0a0d;
 }
 
-#neutrino-view .nv-body{
+#neutrino-view .nv-shell{
+  display:grid;
+  grid-template-columns:228px minmax(0,1fr);
   height:100%;
-  overflow-y:auto;
-  padding:22px 44px 56px 32px;
+  min-height:0;
+  overflow:hidden;
+}
+
+/* ── Left App Sidebar ── */
+#neutrino-view .nv-sidebar{
   display:flex;
   flex-direction:column;
-  gap:24px;
-  max-width:1180px;
-  margin:0 auto;
-  scrollbar-width:thin;
-  scrollbar-color:rgba(255,255,255,.16) transparent;
+  min-height:0;
+  background:var(--nv-sidebar);
+  border-right:1px solid var(--nv-line);
+  padding:12px 10px;
+  gap:10px;
+  overflow:hidden;
 }
-
-/* ── Top Breadcrumb + Segmented Mode Bar ── */
-#neutrino-view .nv-topbar{
+html.around-notch:not(.floating) #neutrino-view .nv-sidebar{
+  padding-top:calc(12px + var(--notch-band,32px));
+}
+#neutrino-view .nv-brand-row{
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:14px;
-  flex-wrap:wrap;
-  padding-bottom:6px;
+  gap:6px;
+  padding:2px 4px;
+}
+#neutrino-view .nv-brand-btn{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  font-size:13px;
+  font-weight:600;
+  color:var(--nv-ink);
+  padding:5px 7px;
+  border-radius:7px;
+  min-width:0;
+}
+#neutrino-view .nv-brand-btn:hover{background:rgba(255,255,255,.05)}
+#neutrino-view .nv-brand-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#neutrino-view .nv-side-jump{
+  width:100%;
+  height:28px;
+  padding:0 10px;
+  font-size:12px;
+  border-radius:8px;
+  background:#050507;
+}
+#neutrino-view .nv-side-group-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:6px 8px 2px;
+  font-size:10px;
+  font-weight:600;
+  letter-spacing:.07em;
+  text-transform:uppercase;
+  color:var(--nv-muted);
+}
+#neutrino-view .nv-nav-list{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+#neutrino-view .nv-nav-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  width:100%;
+  padding:6px 9px;
+  border-radius:8px;
+  font-size:12.5px;
+  color:var(--nv-dim);
+  text-align:left;
+  transition:background .12s,color .12s;
+}
+#neutrino-view .nv-nav-item:hover{background:rgba(255,255,255,.04);color:var(--nv-ink)}
+#neutrino-view .nv-nav-item.is-active{
+  background:rgba(123,140,255,.12);
+  color:var(--nv-ink);
+  font-weight:500;
+}
+#neutrino-view .nv-nav-left{display:flex;align-items:center;gap:8px;min-width:0}
+#neutrino-view .nv-nav-icon{width:14px;height:14px;flex:none;color:var(--nv-muted)}
+#neutrino-view .nv-nav-item.is-active .nv-nav-icon{color:var(--nv-accent)}
+#neutrino-view .nv-nav-dot{
+  width:5px;
+  height:5px;
+  border-radius:50%;
+  background:var(--nv-accent);
+  box-shadow:0 0 8px rgba(123,140,255,.7);
+  flex:none;
+}
+#neutrino-view .nv-nav-count{
+  font-size:11px;
+  color:var(--nv-muted);
+  font-variant-numeric:tabular-nums;
+}
+
+#neutrino-view .nv-side-repos{
+  flex:1;
+  min-height:0;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  padding-top:4px;
+  border-top:1px solid var(--nv-line);
+  scrollbar-width:thin;
+  scrollbar-color:rgba(255,255,255,.14) transparent;
+}
+#neutrino-view .nv-repo-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  width:100%;
+  padding:5px 8px;
+  border-radius:7px;
+  font-size:12px;
+  color:var(--nv-dim);
+  text-align:left;
+}
+#neutrino-view .nv-repo-row:hover{background:rgba(255,255,255,.04);color:var(--nv-ink)}
+#neutrino-view .nv-repo-row.is-active{background:rgba(255,255,255,.07);color:var(--nv-ink)}
+#neutrino-view .nv-repo-name{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  min-width:0;
+  flex:1;
+}
+#neutrino-view .nv-repo-branch{
+  flex:none;
+  font-size:10.5px;
+  color:var(--nv-muted);
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+
+#neutrino-view .nv-side-footer{
+  flex:none;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding:10px 11px;
+  border-radius:10px;
+  background:var(--nv-card);
+  border:1px solid var(--nv-line);
+  font-size:11.5px;
+}
+#neutrino-view .nv-side-foot-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+#neutrino-view .nv-side-foot-id{display:flex;align-items:center;gap:6px;min-width:0;color:var(--nv-soft);font-weight:500}
+
+/* ── Main Column ── */
+#neutrino-view .nv-main{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:0;
+  height:100%;
+  overflow:hidden;
+}
+#neutrino-view .nv-headerbar{
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  height:46px;
+  padding:0 22px;
+  background:#000;
   -webkit-app-region:drag;
 }
-#neutrino-view .nv-breadcrumbs,
-#neutrino-view .nv-actions,
-#neutrino-view .nv-topbar :is(button, a, input, select){
+html.around-notch:not(.floating) #neutrino-view .nv-headerbar{
+  height:calc(46px + var(--notch-band,32px));
+  padding-top:var(--notch-band,32px);
   -webkit-app-region:no-drag;
 }
-html.around-notch:not(.floating) #neutrino-view .nv-topbar{-webkit-app-region:no-drag}
-html.around-notch:not(.floating) #neutrino-view .nv-body{padding-top:calc(22px + var(--notch-band,32px))}
-
-#neutrino-view .nv-breadcrumbs{
+#neutrino-view .nv-headerbar :is(button,input,select,a){-webkit-app-region:no-drag}
+#neutrino-view .nv-header-left,
+#neutrino-view .nv-actions{
   display:flex;
   align-items:center;
   gap:8px;
   min-width:0;
   flex-wrap:wrap;
-  font-size:13.5px;
-  font-weight:500;
 }
-#neutrino-view .nv-crumb{color:var(--nv-ink);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#neutrino-view .nv-crumb.is-muted{color:var(--nv-muted)}
-#neutrino-view .nv-crumb.is-clickable:hover{color:var(--nv-accent-soft);text-decoration:underline;text-underline-offset:3px}
-#neutrino-view .nv-crumb-sep{color:rgba(255,255,255,.22)}
 
-#neutrino-view .nv-actions{
+#neutrino-view .nv-stage{
+  flex:1;
+  min-height:0;
+  overflow-y:auto;
+  padding:20px 24px 48px;
+  display:flex;
+  flex-direction:column;
+  gap:18px;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(255,255,255,.15) transparent;
+}
+
+/* ── Native Code View: Center + Right Inspector ── */
+#neutrino-view .nv-code-layout{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 244px;
+  gap:24px;
+  align-items:start;
+}
+#neutrino-view .nv-code-main{
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+  min-width:0;
+}
+#neutrino-view .nv-repo-title-bar{
   display:flex;
   align-items:center;
-  gap:8px;
+  justify-content:space-between;
+  gap:12px;
   flex-wrap:wrap;
 }
+#neutrino-view .nv-repo-title-left{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  min-width:0;
+}
+#neutrino-view .nv-repo-h1{
+  font-size:21px;
+  font-weight:600;
+  letter-spacing:-.02em;
+  color:var(--nv-ink);
+}
+#neutrino-view .nv-stats-strip{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;
+  padding:4px 0 8px;
+  border-bottom:1px solid var(--nv-line);
+}
+#neutrino-view .nv-stat-cell{display:flex;flex-direction:column;gap:2px}
+#neutrino-view .nv-stat-k{font-size:11px;color:var(--nv-muted)}
+#neutrino-view .nv-stat-v{font-size:19px;font-weight:600;color:var(--nv-ink);font-variant-numeric:tabular-nums}
+#neutrino-view .nv-stat-sub{font-size:11px;color:var(--nv-muted)}
+
+#neutrino-view .nv-latest-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:9px 13px;
+  border-radius:10px;
+  background:var(--nv-card);
+  border:1px solid var(--nv-line);
+  cursor:pointer;
+}
+#neutrino-view .nv-latest-bar:hover{background:#08080a}
+#neutrino-view .nv-avatar{
+  width:22px;
+  height:22px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  font-size:10px;
+  font-weight:600;
+  color:#c7d2fe;
+  background:rgba(123,140,255,.22);
+  flex:none;
+}
+
+#neutrino-view .nv-readme-card{
+  border-radius:10px;
+  background:var(--nv-card);
+  border:1px solid var(--nv-line);
+  overflow:hidden;
+}
+#neutrino-view .nv-readme-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:9px 14px;
+  border-bottom:1px solid var(--nv-line);
+  font-size:12px;
+  font-weight:600;
+  color:var(--nv-soft);
+}
+#neutrino-view .nv-readme-body{
+  padding:18px 20px;
+  display:flex;
+  flex-direction:column;
+  gap:11px;
+  color:var(--nv-soft);
+  font-size:13px;
+  line-height:1.6;
+}
+#neutrino-view .nv-md-h1{font-size:20px;font-weight:650;color:var(--nv-ink);padding-bottom:6px;border-bottom:1px solid var(--nv-line)}
+#neutrino-view .nv-md-h2{font-size:15.5px;font-weight:600;color:var(--nv-ink);margin-top:6px}
+#neutrino-view .nv-md-h3{font-size:13.5px;font-weight:600;color:var(--nv-ink);margin-top:4px}
+#neutrino-view .nv-md-quote{
+  padding:2px 0 2px 12px;
+  border-left:3px solid var(--nv-accent);
+  color:var(--nv-dim);
+}
+#neutrino-view .nv-md-ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+#neutrino-view .nv-md-code{
+  margin:0;
+  padding:12px 14px;
+  border-radius:8px;
+  background:#000;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:12px;
+  overflow-x:auto;
+  color:#d6dbeb;
+}
+#neutrino-view .nv-inline-code{
+  padding:1px 5px;
+  border-radius:5px;
+  background:rgba(255,255,255,.07);
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:11.5px;
+  color:#c7d2fe;
+}
+
+#neutrino-view .nv-inspector{
+  display:flex;
+  flex-direction:column;
+  gap:18px;
+  font-size:12.5px;
+}
+#neutrino-view .nv-insp-sec{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding-bottom:14px;
+  border-bottom:1px solid var(--nv-line);
+}
+#neutrino-view .nv-insp-sec:last-child{border-bottom:0}
+#neutrino-view .nv-insp-title{
+  font-size:10.5px;
+  font-weight:600;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  color:var(--nv-muted);
+}
+#neutrino-view .nv-insp-list{display:flex;flex-direction:column;gap:6px;color:var(--nv-dim)}
+#neutrino-view .nv-insp-row{display:flex;align-items:center;gap:8px}
+#neutrino-view .nv-lang-bar{
+  display:flex;
+  height:6px;
+  border-radius:999px;
+  overflow:hidden;
+  background:rgba(255,255,255,.05);
+  gap:1px;
+}
+#neutrino-view .nv-lang-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11.5px;color:var(--nv-soft)}
+#neutrino-view .nv-lang-item{display:inline-flex;align-items:center;gap:5px}
+
+/* ── Shared Buttons, Pills, Inputs, Overview Charts & Lists ── */
+#neutrino-view .nv-btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  padding:5px 11px;
+  border-radius:8px;
+  font-size:12px;
+  font-weight:500;
+  color:var(--nv-soft);
+  background:#050507;
+  border:0;
+  white-space:nowrap;
+  transition:background .12s,color .12s;
+}
+#neutrino-view .nv-btn:hover:not(:disabled){background:var(--nv-raised);color:var(--nv-ink)}
+#neutrino-view .nv-btn.is-active{background:rgba(123,140,255,.16);color:#eef1ff}
+#neutrino-view .nv-btn.is-primary{background:var(--nv-accent);color:#090a10;font-weight:600}
+#neutrino-view .nv-btn.is-primary:hover:not(:disabled){filter:brightness(1.08)}
+#neutrino-view .nv-btn.is-danger{background:rgba(248,113,113,.12);color:#fca5a5}
+#neutrino-view .nv-btn.is-danger:hover:not(:disabled){background:rgba(248,113,113,.22);color:#fff}
+#neutrino-view .nv-close{width:28px;height:28px;padding:0;font-size:16px;color:var(--nv-dim)}
+
 #neutrino-view .nv-seg{
   display:inline-flex;
   align-items:center;
@@ -119,46 +459,12 @@ html.around-notch:not(.floating) #neutrino-view .nv-body{padding-top:calc(22px +
   padding:4px 10px;
   border-radius:6px;
   font-size:12px;
-  font-weight:500;
   color:var(--nv-muted);
-  transition:background .12s,color .12s;
+  white-space:nowrap;
 }
 #neutrino-view .nv-seg-btn:hover{color:var(--nv-ink)}
-#neutrino-view .nv-seg-btn.is-active{
-  background:var(--nv-raised);
-  color:var(--nv-ink);
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
-}
-#neutrino-view .nv-btn{
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  gap:6px;
-  height:29px;
-  padding:0 11px;
-  border-radius:8px;
-  border:1px solid var(--nv-line);
-  background:rgba(255,255,255,.025);
-  font-size:12px;
-  font-weight:500;
-  color:var(--nv-dim);
-  white-space:nowrap;
-  transition:background .12s,color .12s,border-color .12s;
-}
-#neutrino-view .nv-btn:hover:not(:disabled){background:var(--nv-raised);color:var(--nv-ink);border-color:rgba(255,255,255,.14)}
-#neutrino-view .nv-btn.is-active{background:rgba(62,90,236,.18);border-color:rgba(159,178,255,.35);color:#eef1ff}
-#neutrino-view .nv-btn.is-primary{background:var(--nv-accent);border-color:rgba(159,178,255,.45);color:#fff;font-weight:550}
-#neutrino-view .nv-btn.is-primary:hover:not(:disabled){filter:brightness(1.1);background:var(--nv-accent);color:#fff}
-#neutrino-view .nv-btn.is-danger{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.28);color:#fca5a5}
-#neutrino-view .nv-btn.is-danger:hover:not(:disabled){background:rgba(248,113,113,.22);color:#fff}
-#neutrino-view .nv-close{
-  width:29px;
-  padding:0;
-  font-size:15px;
-  line-height:1;
-}
+#neutrino-view .nv-seg-btn.is-active{background:rgba(255,255,255,.085);color:var(--nv-ink);font-weight:500}
 
-/* ── Shared Typography, Dots, Pills & Banners ── */
 #neutrino-view .nv-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
 #neutrino-view .nv-muted{color:var(--nv-muted)}
 #neutrino-view .nv-dim{color:var(--nv-dim)}
@@ -166,467 +472,214 @@ html.around-notch:not(.floating) #neutrino-view .nv-body{padding-top:calc(22px +
 #neutrino-view .nv-pill{
   display:inline-flex;
   align-items:center;
-  padding:1px 7px;
-  border-radius:5px;
-  background:rgba(255,255,255,.06);
-  color:var(--nv-dim);
+  gap:5px;
+  padding:2px 8px;
+  border-radius:999px;
   font-size:11px;
+  color:var(--nv-soft);
+  background:rgba(255,255,255,.05);
+  border:1px solid var(--nv-line);
   white-space:nowrap;
 }
 #neutrino-view .nv-chip{
   display:inline-flex;
   align-items:center;
   gap:5px;
-  padding:1px 8px;
+  padding:2px 8px;
   border-radius:999px;
   font-size:11px;
-  font-weight:550;
-  background:rgba(255,255,255,.06);
-  color:var(--nv-dim);
+  font-weight:500;
+  color:var(--nv-soft);
+  background:rgba(255,255,255,.05);
   white-space:nowrap;
 }
 #neutrino-view .nv-chip.is-pass{background:rgba(52,211,153,.13);color:#6ee7b7}
 #neutrino-view .nv-chip.is-fail{background:rgba(248,113,113,.14);color:#fca5a5}
 #neutrino-view .nv-chip.is-warn{background:rgba(245,158,11,.15);color:#fcd34d}
-#neutrino-view .nv-chip.is-accent{background:rgba(99,102,241,.16);color:#c7d2fe}
+#neutrino-view .nv-chip.is-accent{background:rgba(123,140,255,.16);color:#c7d2fe}
 
 #neutrino-view .nv-notice{
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:10px;
-  padding:9px 12px;
-  border-radius:9px;
+  gap:12px;
+  padding:9px 13px;
+  border-radius:10px;
   background:rgba(52,211,153,.09);
   border:1px solid rgba(52,211,153,.24);
-  font-size:12.5px;
   color:#a7f3d0;
+  font-size:12.5px;
 }
 #neutrino-view .nv-notice.is-info{
-  background:rgba(159,178,255,.08);
-  border-color:rgba(159,178,255,.24);
-  color:#dbe4ff;
+  background:rgba(123,140,255,.1);
+  border-color:rgba(123,140,255,.26);
+  color:#dbe3ff;
 }
 
-/* ── Inline Collapsible Forms (New Repo / New PR / Dispatch / Review Note) ── */
 #neutrino-view .nv-inline-form{
   display:flex;
-  flex-wrap:wrap;
   align-items:center;
   gap:8px;
-  padding:12px 14px;
+  flex-wrap:wrap;
+  padding:11px 13px;
   border-radius:10px;
-  background:rgba(255,255,255,.025);
+  background:var(--nv-card);
   border:1px solid var(--nv-line);
 }
-#neutrino-view .nv-input,#neutrino-view .nv-select{
-  height:31px;
-  padding:0 10px;
-  font-size:12.5px;
-  min-width:0;
-}
+#neutrino-view .nv-input,#neutrino-view .nv-select{height:30px;padding:0 10px;font-size:12.5px;min-width:0}
 #neutrino-view .nv-input{flex:1 1 160px}
 #neutrino-view .nv-input.is-num{flex:0 0 86px}
 #neutrino-view .nv-select option{background:#121318;color:var(--nv-ink)}
-
-/* ── Hero Grid (Usage-style Left Stat/Breakdown + Right Spline Chart) ── */
-#neutrino-view .nv-hero-grid{
-  display:grid;
-  grid-template-columns:minmax(270px,330px) minmax(0,1fr);
-  gap:28px;
-  align-items:start;
-}
-#neutrino-view .nv-stat-col{
-  display:flex;
-  flex-direction:column;
-  gap:16px;
-  min-width:0;
-}
-#neutrino-view .nv-hero-stat{
-  display:flex;
-  flex-direction:column;
-  gap:4px;
-}
-#neutrino-view .nv-hero-value{
-  font-size:34px;
-  font-weight:700;
-  letter-spacing:-.03em;
-  line-height:1.1;
-  color:#fff;
-  font-variant-numeric:tabular-nums;
-}
-#neutrino-view .nv-hero-sub{
-  font-size:12px;
-  color:var(--nv-muted);
-  display:flex;
-  align-items:center;
-  gap:7px;
-  flex-wrap:wrap;
-}
-
-#neutrino-view .nv-stat-list{
-  display:flex;
-  flex-direction:column;
-  gap:4px;
-}
-#neutrino-view .nv-stat-row{
-  width:calc(100% + 20px);
-  text-align:left;
-  padding:8px 10px;
-  margin:0 -10px;
-  border-radius:9px;
-  border:1px solid transparent;
-  display:flex;
-  flex-direction:column;
-  gap:2px;
-  transition:background .12s,border-color .12s;
-}
-#neutrino-view .nv-stat-row:hover{background:rgba(255,255,255,.04)}
-#neutrino-view .nv-stat-row.is-selected{background:rgba(62,90,236,.12);border-color:rgba(159,178,255,.3)}
-#neutrino-view .nv-stat-top{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:10px;
-}
-#neutrino-view .nv-stat-id{
-  display:inline-flex;
-  align-items:center;
-  gap:8px;
-  min-width:0;
-}
-#neutrino-view .nv-stat-name{font-size:13px;font-weight:600;color:var(--nv-ink);white-space:nowrap}
-#neutrino-view .nv-stat-count{font-size:13.5px;font-weight:600;color:var(--nv-ink);font-variant-numeric:tabular-nums;flex:none}
-#neutrino-view .nv-stat-sub{padding-left:15px;font-size:11.5px;color:var(--nv-muted)}
-
-/* ── Spline Chart Column ── */
-#neutrino-view .nv-chart-col{
-  display:flex;
-  flex-direction:column;
-  gap:10px;
-  min-width:0;
-}
-#neutrino-view .nv-chart-head{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:12px;
-  flex-wrap:wrap;
-}
-#neutrino-view .nv-chart-title{font-size:13.5px;font-weight:600;color:var(--nv-ink)}
-#neutrino-view .nv-legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#neutrino-view .nv-legend-item{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--nv-dim)}
-#neutrino-view .nv-chart-wrap{position:relative;width:100%}
-#neutrino-view .nv-svg{display:block;width:100%;height:auto;overflow:visible}
-#neutrino-view .nv-axis-line{stroke:rgba(255,255,255,.14);stroke-width:1}
-#neutrino-view .nv-grid-line{stroke:rgba(255,255,255,.06);stroke-width:1}
-#neutrino-view .nv-y-label,#neutrino-view .nv-x-label{
-  fill:var(--nv-muted);
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  font-size:10px;
-}
-#neutrino-view .nv-y-label{text-anchor:end}
-#neutrino-view .nv-x-label{text-anchor:middle;letter-spacing:.04em}
-#neutrino-view .nv-guide{stroke:rgba(255,255,255,.22);stroke-width:1;stroke-dasharray:3 3;pointer-events:none}
-#neutrino-view .nv-hover-band{fill:transparent;cursor:crosshair}
-
-#neutrino-view .nv-tooltip{
-  position:absolute;
-  top:10px;
-  transform:translateX(-50%);
-  min-width:170px;
-  padding:9px 11px;
-  border-radius:10px;
-  background:#14161c;
-  border:1px solid rgba(255,255,255,.13);
-  box-shadow:0 14px 34px rgba(0,0,0,.55);
-  pointer-events:none;
-  z-index:5;
-  display:flex;
-  flex-direction:column;
-  gap:4px;
-}
-#neutrino-view .nv-tooltip[hidden]{display:none}
-#neutrino-view .nv-tip-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--nv-dim)}
-#neutrino-view .nv-tip-head strong{color:var(--nv-ink);font-weight:600}
-#neutrino-view .nv-tip-total{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;font-size:14px;font-weight:650;color:#fff;margin-bottom:2px}
-#neutrino-view .nv-tip-row{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--nv-soft)}
-#neutrino-view .nv-tip-lbl{flex:1}
-#neutrino-view .nv-tip-val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;color:var(--nv-ink)}
-
-/* ── Totals 5-Column Strip ── */
-#neutrino-view .nv-totals-sec{display:flex;flex-direction:column;gap:10px}
-#neutrino-view .nv-sec-title{font-size:13px;font-weight:600;color:var(--nv-ink)}
-#neutrino-view .nv-totals-grid{
-  display:grid;
-  grid-template-columns:repeat(5,minmax(0,1fr));
-  gap:16px;
-}
-#neutrino-view .nv-total-item{display:flex;flex-direction:column;gap:3px;min-width:0}
-#neutrino-view .nv-total-lbl{font-size:11.5px;color:var(--nv-muted)}
-#neutrino-view .nv-total-val{
-  font-size:18px;
-  font-weight:650;
-  letter-spacing:-.02em;
-  color:#fff;
-  font-variant-numeric:tabular-nums;
-  white-space:nowrap;
-  overflow:hidden;
-  text-overflow:ellipsis;
-}
-
-/* ── Segmented Horizontal Breakdown Bars ── */
-#neutrino-view .nv-break-grid{
-  display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:28px;
-}
-#neutrino-view .nv-break-card{display:flex;flex-direction:column;gap:10px;min-width:0}
-#neutrino-view .nv-break-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-#neutrino-view .nv-break-title{font-size:13px;font-weight:600;color:var(--nv-ink)}
-#neutrino-view .nv-stack-track{
-  display:flex;
-  align-items:stretch;
-  gap:2px;
+#neutrino-view .nv-search{height:28px;width:190px;padding:0 10px;font-size:12px}
+#neutrino-view .nv-textarea{
   width:100%;
-  height:7px;
-  border-radius:999px;
-  background:rgba(255,255,255,.06);
-  overflow:hidden;
+  min-height:74px;
+  padding:8px 11px;
+  font-size:12.5px;
+  line-height:1.5;
+  resize:vertical;
 }
-#neutrino-view .nv-stack-seg{height:100%;transition:width .25s ease}
-#neutrino-view .nv-stack-seg:first-child{border-radius:999px 0 0 999px}
-#neutrino-view .nv-stack-seg:last-child{border-radius:0 999px 999px 0}
-#neutrino-view .nv-stack-seg:only-child{border-radius:999px}
-#neutrino-view .nv-stack-empty{width:100%;background:rgba(255,255,255,.05)}
-#neutrino-view .nv-break-legend{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
-#neutrino-view .nv-break-item{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--nv-muted)}
-#neutrino-view .nv-swatch{width:7px;height:7px;border-radius:2px;flex:none}
-#neutrino-view .nv-break-lbl{color:var(--nv-dim)}
-#neutrino-view .nv-break-val{color:var(--nv-ink);font-weight:550;font-size:11.5px}
+#neutrino-view .nv-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--nv-soft);cursor:pointer;user-select:none}
+#neutrino-view .nv-check input{accent-color:var(--nv-accent)}
 
-/* ── Hairline Sections & Full-Width Hoverable Rows ── */
-#neutrino-view .nv-sec{
-  display:flex;
-  flex-direction:column;
-  gap:10px;
-  padding-top:16px;
-  border-top:1px solid var(--nv-line);
-}
-#neutrino-view .nv-sec-head{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:10px;
-  flex-wrap:wrap;
-}
-#neutrino-view .nv-sec-controls{
-  display:flex;
-  align-items:center;
-  gap:8px;
-  flex-wrap:wrap;
-}
-#neutrino-view .nv-search{
-  width:220px;
-  max-width:100%;
-  height:28px;
-  padding:0 10px;
-  font-size:12px;
-}
+/* Overview dashboard Hero + Spline + Totals */
+#neutrino-view .nv-hero-grid{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:24px;align-items:start}
+#neutrino-view .nv-stat-col{display:flex;flex-direction:column;gap:14px}
+#neutrino-view .nv-hero-stat{display:flex;flex-direction:column;gap:4px}
+#neutrino-view .nv-hero-value{font-size:32px;font-weight:600;letter-spacing:-.025em;line-height:1.05;font-variant-numeric:tabular-nums}
+#neutrino-view .nv-hero-sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--nv-dim)}
+#neutrino-view .nv-stat-list{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--nv-line);padding-top:10px}
+#neutrino-view .nv-stat-row{display:flex;flex-direction:column;gap:2px;padding:7px 9px;border-radius:8px;text-align:left}
+#neutrino-view .nv-stat-row:hover{background:rgba(255,255,255,.04)}
+#neutrino-view .nv-stat-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#neutrino-view .nv-stat-id{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;color:var(--nv-soft)}
+#neutrino-view .nv-stat-count{font-size:12.5px;font-weight:600;color:var(--nv-ink);font-variant-numeric:tabular-nums}
+#neutrino-view .nv-stat-sub{padding-left:14px;font-size:11.5px;color:var(--nv-muted)}
+
+#neutrino-view .nv-chart-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+#neutrino-view .nv-chart-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#neutrino-view .nv-chart-title{font-size:13px;font-weight:500;color:var(--nv-soft)}
+#neutrino-view .nv-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#neutrino-view .nv-legend-item{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--nv-dim)}
+#neutrino-view .nv-chart-wrap{position:relative;width:100%;padding:12px 12px 8px;border-radius:10px;background:var(--nv-card);border:1px solid var(--nv-line)}
+#neutrino-view .nv-svg{display:block;width:100%;height:auto;overflow:visible}
+#neutrino-view .nv-grid-line{stroke:rgba(255,255,255,.05);stroke-width:1}
+#neutrino-view .nv-axis-line{stroke:rgba(255,255,255,.1);stroke-width:1}
+#neutrino-view .nv-y-label,#neutrino-view .nv-x-label{fill:var(--nv-muted);font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+#neutrino-view .nv-y-label{text-anchor:end}
+#neutrino-view .nv-x-label{text-anchor:middle}
+#neutrino-view .nv-guide{stroke:rgba(255,255,255,.16);stroke-width:1;stroke-dasharray:3 3;pointer-events:none}
+#neutrino-view .nv-hover-band{fill:transparent;cursor:crosshair}
+#neutrino-view .nv-tooltip{position:absolute;top:12px;transform:translateX(-50%);min-width:170px;padding:9px 11px;border-radius:10px;background:rgba(15,16,22,.96);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 28px rgba(0,0,0,.6);pointer-events:none;z-index:5;font-size:12px}
+#neutrino-view .nv-tip-head{display:flex;justify-content:space-between;gap:12px;margin-bottom:4px;color:var(--nv-ink)}
+#neutrino-view .nv-tip-total{font-size:11px;color:var(--nv-muted);margin-bottom:6px}
+#neutrino-view .nv-tip-row{display:flex;align-items:center;gap:6px;margin-top:3px}
+#neutrino-view .nv-tip-lbl{flex:1;color:var(--nv-soft)}
+#neutrino-view .nv-tip-val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--nv-ink)}
+
+#neutrino-view .nv-totals-sec{display:flex;flex-direction:column;gap:8px}
+#neutrino-view .nv-totals-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+#neutrino-view .nv-total-item{display:flex;flex-direction:column;gap:4px;padding:11px 13px;border-radius:10px;background:var(--nv-card);border:1px solid var(--nv-line)}
+#neutrino-view .nv-total-lbl{font-size:11px;color:var(--nv-muted)}
+#neutrino-view .nv-total-val{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--nv-ink)}
+
+#neutrino-view .nv-break-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#neutrino-view .nv-break-card{display:flex;flex-direction:column;gap:10px;padding:13px 15px;border-radius:10px;background:var(--nv-card);border:1px solid var(--nv-line)}
+#neutrino-view .nv-break-title{font-size:12.5px;font-weight:500;color:var(--nv-soft)}
+#neutrino-view .nv-stack-track{display:flex;height:7px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.04);gap:1px}
+#neutrino-view .nv-stack-seg{height:100%}
+#neutrino-view .nv-stack-empty{flex:1;background:rgba(255,255,255,.06)}
+#neutrino-view .nv-break-legend{display:flex;flex-wrap:wrap;gap:8px 14px}
+#neutrino-view .nv-break-item{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--nv-dim)}
+#neutrino-view .nv-swatch{width:8px;height:8px;border-radius:2px;display:inline-block}
+#neutrino-view .nv-break-val{color:var(--nv-ink);font-weight:600}
+
+#neutrino-view .nv-sec{display:flex;flex-direction:column;gap:10px}
+#neutrino-view .nv-sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#neutrino-view .nv-sec-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#neutrino-view .nv-sec-title{font-size:12px;font-weight:500;color:var(--nv-muted);letter-spacing:.01em}
+
 #neutrino-view .nv-rows{
   display:flex;
   flex-direction:column;
-  gap:2px;
+  border-radius:10px;
+  overflow:hidden;
+  border:1px solid var(--nv-line);
+  background:var(--nv-card);
 }
 #neutrino-view .nv-row{
-  width:calc(100% + 18px);
-  margin:0 -9px;
-  padding:9px 10px;
-  border-radius:9px;
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:12px;
-  text-align:left;
-  transition:background .12s ease;
+  gap:14px;
+  padding:10px 14px;
+  border-top:1px solid var(--nv-line);
+  transition:background .12s;
 }
+#neutrino-view .nv-row:first-child{border-top:0}
 #neutrino-view .nv-row.is-clickable{cursor:pointer}
-#neutrino-view .nv-row.is-clickable:hover{background:rgba(255,255,255,.045)}
-#neutrino-view .nv-row.is-selected{background:rgba(62,90,236,.12);box-shadow:inset 0 0 0 1px rgba(159,178,255,.28)}
-#neutrino-view .nv-row-main{
-  min-width:0;
-  flex:1;
-  display:flex;
-  flex-direction:column;
-  gap:2px;
-}
-#neutrino-view .nv-row-title{
-  display:flex;
-  align-items:center;
-  gap:8px;
-  min-width:0;
-  font-size:13px;
-  font-weight:550;
-  color:var(--nv-ink);
-}
-#neutrino-view .nv-row-title-text{
-  overflow:hidden;
-  text-overflow:ellipsis;
-  white-space:nowrap;
-}
-#neutrino-view .nv-row-sub{
-  display:flex;
-  align-items:center;
-  gap:8px;
-  flex-wrap:wrap;
-  font-size:11.5px;
-  color:var(--nv-muted);
-}
-#neutrino-view .nv-row-right{
-  display:inline-flex;
-  align-items:center;
-  gap:8px;
-  flex:none;
-}
+#neutrino-view .nv-row.is-clickable:hover{background:rgba(255,255,255,.04)}
+#neutrino-view .nv-row.is-selected{background:rgba(123,140,255,.1)}
+#neutrino-view .nv-row-main{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+#neutrino-view .nv-row-title{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;font-size:13px;font-weight:500;color:var(--nv-ink)}
+#neutrino-view .nv-row-title-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#neutrino-view .nv-row-sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--nv-dim)}
+#neutrino-view .nv-row-right{display:flex;align-items:center;gap:8px;flex:none}
 
-/* ── Repo Detail / Commit Expand / Diffs / PRs ── */
-#neutrino-view .nv-detail-header{
-  display:flex;
-  align-items:flex-start;
-  justify-content:space-between;
-  gap:16px;
-  flex-wrap:wrap;
-}
+#neutrino-view .nv-code-card{border-radius:10px;background:#000;overflow:hidden}
+#neutrino-view .nv-code-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px;background:#000}
+#neutrino-view .nv-breadcrumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;font-weight:500}
+#neutrino-view .nv-crumb{color:var(--nv-ink);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#neutrino-view .nv-crumb.is-muted{color:var(--nv-muted)}
+#neutrino-view .nv-crumb.is-clickable:hover{color:var(--nv-accent);text-decoration:underline;text-underline-offset:3px}
+#neutrino-view .nv-crumb-sep{color:rgba(255,255,255,.22)}
+#neutrino-view .nv-tree-row{display:grid;grid-template-columns:minmax(160px,1.2fr) minmax(160px,2fr) auto auto;align-items:center;gap:12px;padding:8px 14px;border-top:1px solid var(--nv-line);cursor:pointer;font-size:12.5px}
+#neutrino-view .nv-tree-row:first-child{border-top:0}
+#neutrino-view .nv-tree-row:hover{background:rgba(255,255,255,.04)}
+#neutrino-view .nv-blob{margin:0;padding:12px 14px;overflow:auto;max-height:540px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.55;color:var(--nv-soft)}
+#neutrino-view .nv-blob-line{display:flex;gap:14px}
+#neutrino-view .nv-blob-ln{flex:none;width:36px;text-align:right;color:var(--nv-muted);user-select:none}
+#neutrino-view .nv-blob-code{flex:1;min-width:0;white-space:pre}
+
+#neutrino-view .nv-detail-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--nv-line)}
 #neutrino-view .nv-detail-title-wrap{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
-#neutrino-view .nv-detail-h1{
-  font-size:24px;
-  font-weight:700;
-  letter-spacing:-.025em;
-  line-height:1.2;
-  color:#fff;
-  display:flex;
-  align-items:center;
-  gap:10px;
-  flex-wrap:wrap;
-}
-#neutrino-view .nv-detail-meta{
-  display:flex;
-  align-items:center;
-  gap:8px;
-  flex-wrap:wrap;
-  font-size:12px;
-  color:var(--nv-dim);
-}
-#neutrino-view .nv-commit-expand{
-  margin:4px 0 8px 18px;
-  padding:10px 12px;
-  border-left:2px solid rgba(159,178,255,.3);
-  display:flex;
-  flex-direction:column;
-  gap:8px;
-}
-#neutrino-view .nv-prose{
-  margin:0;
-  white-space:pre-wrap;
-  font:12.5px/1.55 ui-sans-serif,-apple-system,sans-serif;
-  color:var(--nv-soft);
-}
+#neutrino-view .nv-detail-h1{font-size:20px;font-weight:600;letter-spacing:-.02em;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#neutrino-view .nv-detail-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--nv-dim)}
+
+#neutrino-view .nv-commit-expand{padding:10px 14px 14px 28px;background:#000;display:flex;flex-direction:column;gap:10px}
+#neutrino-view .nv-prose{margin:0;padding:12px 14px;border-radius:9px;background:#000;font:12.5px/1.55 Inter,-apple-system,sans-serif;white-space:pre-wrap;color:var(--nv-soft)}
 #neutrino-view .nv-files{display:flex;flex-direction:column;gap:4px}
-#neutrino-view .nv-file-btn{
-  width:100%;
-  padding:6px 9px;
-  border-radius:7px;
-  display:flex;
-  align-items:center;
-  gap:10px;
-  text-align:left;
-  font:12px ui-monospace,SFMono-Regular,Menlo,monospace;
-  background:rgba(255,255,255,.02);
-  border:1px solid rgba(255,255,255,.05);
-}
-#neutrino-view .nv-file-btn:hover,#neutrino-view .nv-file-btn[aria-expanded="true"]{
-  background:rgba(255,255,255,.05);
-  border-color:rgba(255,255,255,.11);
-}
+#neutrino-view .nv-file-btn{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;background:#000;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left}
+#neutrino-view .nv-file-btn:hover,#neutrino-view .nv-file-btn[aria-expanded="true"]{background:#08080a}
 #neutrino-view .nv-file-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nv-ink)}
 #neutrino-view .nv-add{color:var(--nv-emerald)}
 #neutrino-view .nv-del{color:var(--nv-rose)}
 #neutrino-view .nv-diff-wrap{margin:4px 0 8px}
-#neutrino-view .nv-diff-wrap .work-diff{
-  margin:0;
-  max-height:520px;
-  border-radius:10px;
-  border:1px solid var(--nv-line);
-  background:#0c0d11;
-}
 
-/* ── CI Run Split (Jobs Left / Console Log Right) ── */
-#neutrino-view .nv-run-split{
-  display:grid;
-  grid-template-columns:minmax(250px,330px) minmax(0,1fr);
-  gap:22px;
-  align-items:start;
-}
-#neutrino-view .nv-jobs-col{
-  display:flex;
-  flex-direction:column;
-  gap:6px;
-  min-width:0;
-}
-#neutrino-view .nv-job-steps{
-  display:flex;
-  flex-wrap:wrap;
-  gap:5px;
-  margin-top:4px;
-}
-#neutrino-view .nv-log-panel{
-  display:flex;
-  flex-direction:column;
-  gap:8px;
-  min-width:0;
-}
-#neutrino-view .nv-log-box{
-  margin:0;
-  padding:14px 16px;
-  min-height:280px;
-  max-height:62vh;
-  overflow:auto;
-  border-radius:10px;
-  background:#0c0d11;
-  border:1px solid var(--nv-line);
-  font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
-  color:#d7dce8;
-  white-space:pre-wrap;
-  word-break:break-word;
-  scrollbar-width:thin;
-}
+#neutrino-view .nv-run-split{display:grid;grid-template-columns:minmax(260px,1fr) minmax(320px,1.2fr);gap:16px;align-items:start}
+#neutrino-view .nv-jobs-col{display:flex;flex-direction:column;gap:8px}
+#neutrino-view .nv-job-steps{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+#neutrino-view .nv-log-panel{display:flex;flex-direction:column;gap:8px}
+#neutrino-view .nv-log-box{margin:0;padding:14px;border-radius:10px;background:#000;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.55;color:var(--nv-soft);white-space:pre-wrap;word-break:break-word;max-height:520px;overflow:auto}
 
-#neutrino-view .nv-empty{
-  padding:42px 20px;
-  text-align:center;
-  display:flex;
-  flex-direction:column;
-  gap:6px;
-}
-#neutrino-view .nv-chart-empty{
-  padding:56px 20px;
-  border:1px solid var(--nv-line);
-  border-radius:12px;
-  background:rgba(255,255,255,.015);
-}
+#neutrino-view .nv-split-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#neutrino-view .nv-danger-box{padding:14px 16px;border-radius:10px;border:1px solid rgba(248,113,113,.26);background:rgba(248,113,113,.06);display:flex;flex-direction:column;gap:10px}
+#neutrino-view .nv-empty{padding:28px 20px;border-radius:10px;border:1px solid var(--nv-line);background:var(--nv-card);text-align:center;display:flex;flex-direction:column;gap:6px}
 #neutrino-view .nv-empty-title{font-size:14px;font-weight:550;color:var(--nv-soft)}
 #neutrino-view .nv-empty-sub{font-size:12px;color:var(--nv-muted)}
 
-@media (max-width:920px){
+@media (max-width:1020px){
+  #neutrino-view .nv-shell{grid-template-columns:196px minmax(0,1fr)}
+  #neutrino-view .nv-code-layout,
   #neutrino-view .nv-hero-grid,
   #neutrino-view .nv-break-grid,
-  #neutrino-view .nv-run-split{
-    grid-template-columns:minmax(0,1fr);
-    gap:16px;
-  }
+  #neutrino-view .nv-run-split,
+  #neutrino-view .nv-split-2{grid-template-columns:minmax(0,1fr)}
   #neutrino-view .nv-totals-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
-@media (max-width:640px){
-  #neutrino-view .nv-body{padding:20px 18px 44px}
+@media (max-width:700px){
+  #neutrino-view .nv-shell{grid-template-columns:minmax(0,1fr)}
+  #neutrino-view .nv-sidebar{display:none}
+  #neutrino-view .nv-stats-strip,
   #neutrino-view .nv-totals-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }

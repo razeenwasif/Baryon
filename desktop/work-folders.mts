@@ -1,9 +1,14 @@
 // Discovers Git project repositories across common workspace roots and validates work session folders
 // safely against home/system/settings/secrets constraints.
+import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent, type Stats } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { promisify } from 'node:util';
 import { checkWorkFolder } from './work-sandbox.mjs';
+
+const execFileAsync = promisify(execFile);
 
 export const DEFAULT_REPO_ROOTS = Object.freeze(['Github', 'Projects', 'Code', 'Developer']);
 export const SKIP_DIRS = new Set([
@@ -319,4 +324,170 @@ export function listLocalWorkDir(
     isRepo: existsSync(join(target, '.git')),
     entries,
   };
+}
+
+export function normalizeProjectName(raw: unknown): string {
+  const name = String(raw ?? '').trim();
+  if (!name || name.length > 100) {
+    throw new Error('Enter a project name between 1 and 100 characters.');
+  }
+  if (name === '.' || name === '..' || name.startsWith('.') || /[/\\\0\r\n]/.test(name)) {
+    throw new Error('Use a plain folder name without slashes or leading dots.');
+  }
+  return name;
+}
+
+export interface NormalizedCloneTarget {
+  url: string;
+  repoName: string;
+  ownerRepo?: string;
+}
+
+export function normalizeGitCloneTarget(raw: unknown, kind: 'url' | 'github' = 'url'): NormalizedCloneTarget {
+  const input = String(raw ?? '').trim();
+  if (!input || input.length > 500 || /\s/.test(input) || input.includes('\0') || input.startsWith('-')) {
+    throw new Error(kind === 'github' ? 'Enter a GitHub repository as owner/repo.' : 'Enter a valid Git repository URL.');
+  }
+
+  if (kind === 'github') {
+    let slug = input;
+    if (/^https?:\/\/github\.com\//i.test(slug)) {
+      slug = slug.replace(/^https?:\/\/github\.com\//i, '');
+    } else if (/^git@github\.com:/i.test(slug)) {
+      slug = slug.replace(/^git@github\.com:/i, '');
+    }
+    slug = slug.replace(/\.git$/i, '').replace(/\/+$/, '');
+    const match = slug.match(/^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/);
+    if (!match || match[1] === '.' || match[1] === '..' || match[2] === '.' || match[2] === '..') {
+      throw new Error('Enter a GitHub repository in owner/repo format.');
+    }
+    const ownerRepo = `${match[1]}/${match[2]}`;
+    const repoName = normalizeProjectName(match[2]);
+    return { url: `https://github.com/${ownerRepo}.git`, repoName, ownerRepo };
+  }
+
+  const isHttpsOrSsh = /^(https?|ssh):\/\/[^\s/$.?#].[^\s]*$/i.test(input);
+  const isScpStyle = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$/.test(input);
+  if (!isHttpsOrSsh && !isScpStyle) {
+    throw new Error('Use an https://, ssh://, or git@… repository URL.');
+  }
+  const cleanUrl = input.replace(/\/+$/, '');
+  const tail = cleanUrl.split('/').pop()?.split(':').pop() || 'repo';
+  const repoName = normalizeProjectName(tail.replace(/\.git$/i, '') || 'repo');
+  return { url: cleanUrl, repoName };
+}
+
+export function defaultProjectsRoot(home = homedir()): string {
+  const ownHome = realOrSelf(home);
+  for (const candidate of DEFAULT_REPO_ROOTS) {
+    const dir = join(ownHome, candidate);
+    try {
+      if (statSync(dir).isDirectory()) return realOrSelf(dir);
+    } catch {}
+  }
+  return join(ownHome, 'Github');
+}
+
+function resolveParentDir(rawParent: unknown, { home = homedir(), dataDir = '', createIfMissing = false } = {}): string {
+  const ownHome = realpathSync(home);
+  const requested = String(rawParent ?? '').trim();
+  const base = requested ? expandHomePath(requested, ownHome) : defaultProjectsRoot(ownHome);
+  if (!base || base.includes('\0') || !isAbsolute(base)) {
+    throw new Error('Choose a valid destination folder inside your home directory.');
+  }
+  if (!existsSync(base)) {
+    if (!createIfMissing) throw new Error('Destination folder not found.');
+    const checked = checkWorkFolder(base, { home: ownHome, dataDir });
+    return checked;
+  }
+  const canonical = realpathSync(base);
+  if (!statSync(canonical).isDirectory()) throw new Error('Destination must be a folder.');
+  const rel = relative(ownHome, canonical);
+  if (rel && (rel.startsWith('..') || isAbsolute(rel))) {
+    throw new Error('Destination must be inside your home folder.');
+  }
+  if (isForbiddenTarget(rel)) {
+    throw new Error('Choose a project folder, not one that holds your settings or keys.');
+  }
+  return canonical;
+}
+
+export interface CreateGitProjectOptions {
+  name: unknown;
+  parentDir?: unknown;
+  home?: string;
+  dataDir?: string;
+}
+
+export async function createGitProject({
+  name,
+  parentDir,
+  home = homedir(),
+  dataDir = '',
+}: CreateGitProjectOptions): Promise<{ ok: true; path: string }> {
+  const projectName = normalizeProjectName(name);
+  const ownHome = realpathSync(home);
+  const rawParent = String(parentDir ?? '').trim();
+  const parent = resolveParentDir(rawParent, { home: ownHome, dataDir, createIfMissing: !rawParent });
+  if (!existsSync(parent)) {
+    await mkdir(parent, { recursive: true, mode: 0o755 });
+  }
+  const target = join(parent, projectName);
+  if (existsSync(target)) {
+    throw new Error(`A folder named "${projectName}" already exists in ${basename(parent)}.`);
+  }
+  checkWorkFolder(target, { home: ownHome, dataDir });
+  await mkdir(target, { recursive: true, mode: 0o755 });
+  try {
+    await execFileAsync('git', ['init'], { cwd: target, timeout: 15_000 });
+  } catch (err) {
+    throw new Error(`Created folder but could not initialize Git: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const canonical = validateRemoteWorkFolder(target, { home: ownHome, dataDir });
+  return { ok: true, path: canonical };
+}
+
+export interface CloneGitRepoOptions {
+  target: unknown;
+  kind?: 'url' | 'github';
+  parentDir?: unknown;
+  name?: unknown;
+  home?: string;
+  dataDir?: string;
+}
+
+export async function cloneGitRepo({
+  target,
+  kind = 'url',
+  parentDir,
+  name,
+  home = homedir(),
+  dataDir = '',
+}: CloneGitRepoOptions): Promise<{ ok: true; path: string }> {
+  const normalized = normalizeGitCloneTarget(target, kind);
+  const dirName = name ? normalizeProjectName(name) : normalized.repoName;
+  const ownHome = realpathSync(home);
+  const rawParent = String(parentDir ?? '').trim();
+  const parent = resolveParentDir(rawParent, { home: ownHome, dataDir, createIfMissing: !rawParent });
+  if (!existsSync(parent)) {
+    await mkdir(parent, { recursive: true, mode: 0o755 });
+  }
+  const dest = join(parent, dirName);
+  if (existsSync(dest)) {
+    throw new Error(`A folder named "${dirName}" already exists in ${basename(parent)}.`);
+  }
+  checkWorkFolder(dest, { home: ownHome, dataDir });
+
+  if (kind === 'github' && normalized.ownerRepo) {
+    try {
+      await execFileAsync('gh', ['repo', 'clone', normalized.ownerRepo, dest], { cwd: parent, timeout: 120_000 });
+    } catch {
+      await execFileAsync('git', ['clone', '--', normalized.url, dest], { cwd: parent, timeout: 120_000 });
+    }
+  } else {
+    await execFileAsync('git', ['clone', '--', normalized.url, dest], { cwd: parent, timeout: 120_000 });
+  }
+
+  const canonical = validateRemoteWorkFolder(dest, { home: ownHome, dataDir });
+  return { ok: true, path: canonical };
 }

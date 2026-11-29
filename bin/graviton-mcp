@@ -1,0 +1,5 @@
+#!/usr/bin/env node
+import { startGravitonMcpServer } from '../build-ts/desktop/graviton-mcp.mjs';
+
+const server = startGravitonMcpServer();
+await server.closed;

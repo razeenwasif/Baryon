@@ -691,6 +691,41 @@ function start({ app }: { app: App }): void {
         const artifacts = await faceWindow!.call('artifacts-state', []);
         return { counts, artifacts };
       },
+      // Antigravity & ChatGPT Codex session imports: run on both mini and this MacBook, merging counts.
+      'antigravity-import': async () => {
+        const sender = await localClaudeSync();
+        const { formatImportSummary } = await import('./external-session-import.mjs');
+        const empty = { total: 0, added: 0, updated: 0, kept: 0, failed: 0 };
+        const [miniRes, localRes] = await Promise.all([
+          (faceWindow!.call('antigravity-import', []) as Promise<typeof empty | null>).catch(() => empty),
+          sender.syncAntigravitySessions({ manual: true }).catch(() => empty),
+        ]);
+        const merged = {
+          total: (miniRes?.total || 0) + (localRes?.total || 0),
+          added: (miniRes?.added || 0) + (localRes?.added || 0),
+          updated: (miniRes?.updated || 0) + (localRes?.updated || 0),
+          kept: (miniRes?.kept || 0) + (localRes?.kept || 0),
+          failed: (miniRes?.failed || 0) + (localRes?.failed || 0),
+        };
+        return { ...merged, text: formatImportSummary('Antigravity', merged) };
+      },
+      'codex-import': async () => {
+        const sender = await localClaudeSync();
+        const { formatImportSummary } = await import('./external-session-import.mjs');
+        const empty = { total: 0, added: 0, updated: 0, kept: 0, failed: 0 };
+        const [miniRes, localRes] = await Promise.all([
+          (faceWindow!.call('codex-import', []) as Promise<typeof empty | null>).catch(() => empty),
+          sender.syncCodexSessions({ manual: true }).catch(() => empty),
+        ]);
+        const merged = {
+          total: (miniRes?.total || 0) + (localRes?.total || 0),
+          added: (miniRes?.added || 0) + (localRes?.added || 0),
+          updated: (miniRes?.updated || 0) + (localRes?.updated || 0),
+          kept: (miniRes?.kept || 0) + (localRes?.kept || 0),
+          failed: (miniRes?.failed || 0) + (localRes?.failed || 0),
+        };
+        return { ...merged, text: formatImportSummary('ChatGPT Codex', merged) };
+      },
       'capture-rect': rect => captureWindowRect(fullWin, rect as Record<string, unknown> | null | undefined),
       'cursor-position': () => { if (!here()) return null; const point = screen.getCursorScreenPoint(), bounds = fullWin!.getContentBounds(); return { x: point.x - bounds.x, y: point.y - bounds.y }; },
       'vorssaint-status': () => {
@@ -717,6 +752,24 @@ function start({ app }: { app: App }): void {
           helperBundled: existsSync(nativeBin('baryon-vorssaint')),
           role: 'face',
         };
+      },
+      'stratus-read': async (action, params) => {
+        const { Stratus } = await import('./stratus.mjs');
+        return new Stratus().callRead(String(action || ''), (params || {}) as Record<string, unknown>);
+      },
+      'stratus-write': async (action, params) => {
+        const { Stratus } = await import('./stratus.mjs');
+        return new Stratus().callWrite(String(action || ''), (params || {}) as Record<string, unknown>);
+      },
+      'mcp-app-check': async options => {
+        const { checkMcpApp } = await import('./mcp-installer.mjs');
+        const opts = options && typeof options === 'object' ? options : {};
+        return checkMcpApp(opts as Parameters<typeof checkMcpApp>[0]);
+      },
+      'mcp-app-install': async options => {
+        const { installOrUpdateMcpApp } = await import('./mcp-installer.mjs');
+        const opts = options && typeof options === 'object' ? options : {};
+        return installOrUpdateMcpApp(opts as Parameters<typeof installOrUpdateMcpApp>[0]);
       },
     };
   }

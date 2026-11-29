@@ -39,9 +39,24 @@ export interface WorkFile {
 export interface WorkSeat {
   model?: string;
   role?: string;
+  provider?: string;
   effort?: string;
   standIn?: string;
   why?: string;
+}
+
+export interface WorkSubagentMeta {
+  id: string;
+  role: string;
+  shortRole?: string;
+  provider: string;
+  model?: string;
+  round?: number;
+  maxRounds?: number | null;
+  targetScore?: number;
+  status?: string;
+  score?: number | null;
+  summary?: string;
 }
 
 export interface WorkRow extends ActivityRow {
@@ -58,6 +73,7 @@ export interface WorkRow extends ActivityRow {
   outside?: boolean;
   detail?: string;
   seat?: WorkSeat | null;
+  subagent?: WorkSubagentMeta | null;
   helper?: string;
   reason?: string;
   diff?: DiffData | null;
@@ -181,6 +197,7 @@ export interface WorkViewController {
   end: () => void;
   renderSaved: (activity?: WorkRow[] | null) => void;
   setTasks: (next: WorkTask[]) => void;
+  snapshot: () => { tasks: WorkTask[]; liveRows: WorkRow[] };
   pane: {
     id: string;
     title: string;
@@ -252,6 +269,7 @@ const VERBS: Record<string, string> = {
   helper: 'Asked a helper',
   worker: 'Helper',
   step: 'Step',
+  subagent: 'Subagent',
   critic: 'Second opinion',
   designer: 'Designer',
   wait: 'Waited for',
@@ -740,6 +758,7 @@ export function setupWorkView({ api, messages, onTasks, onWaiting, onError, onTe
       messages.append(block);
     },
     setTasks(next) { tasks = next; },
+    snapshot: () => ({ tasks: [...tasks], liveRows: current ? [...current.liveRows] : [] }),
     pane: {
       id: 'tasks',
       title: 'Tasks',

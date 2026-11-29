@@ -152,6 +152,7 @@ export interface SwarmPaneDefinition extends SidePaneDefinition {
   seedBrief: (brief?: string | null) => void;
   setSwarm: (payload?: SwarmEventPayload | null) => void;
   syncSession: () => void;
+  snapshot?: () => SwarmPaneState | null;
 }
 
 interface OpenDiffState {
@@ -1077,6 +1078,7 @@ export function swarmPane({
     syncSession(): void {
       void refreshFromBackend().then(() => { if (activeContext) activeContext.redraw(); });
     },
+    snapshot: () => liveSwarm,
   };
 
   return pane;

@@ -1,0 +1,5 @@
+#!/usr/bin/env node
+import { startQuarkMcpServer } from '../build-ts/desktop/quark-mcp.mjs';
+
+const server = startQuarkMcpServer();
+await server.closed;

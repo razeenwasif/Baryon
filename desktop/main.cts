@@ -829,7 +829,7 @@ if (!earlyExit) app.whenReady().then(async () => {
     for(const task of backgroundTasks)task.sync(true);syncNotes();emitAmbient();
   }});
   const {solveQuiz}=await import('./quiz-provider.mjs');
-  const {googleTaskProvider}=await import('./integration-provider.mjs');
+  const { googleTaskProvider, briefTaskProvider } = await import('./integration-provider.mjs');
   const {NativePower}=await import('./native-power.mjs');
   nativePower=new NativePower({changed:value=>powerAwareness!.update(value as Parameters<PowerAwareness['update']>[0])});nativePower.start();
   const { ReplyVoice } = await import('./reply-voice.mjs');
@@ -3411,6 +3411,38 @@ if (!earlyExit) app.whenReady().then(async () => {
   handle('neutrino-mirror-now', async repo => auditNeutrino('neutrino_mirror_now', `Neutrino mirror sync ${repo || ''}`, async () => (await paneNeutrino()).mirrorNow({ repo })), { refresh: false });
   handle('neutrino-create-repo', async args => auditNeutrino('neutrino_create_repo', `Neutrino host repo ${String(args?.name || '').slice(0, 80)}`, async () => (await paneNeutrino()).createHosted(args || {})), { refresh: false });
   handle('neutrino-backup', async () => auditNeutrino('neutrino_backup', 'Neutrino DB snapshot', async () => (await paneNeutrino()).backupNow()), { refresh: false });
+  handle('neutrino-call-read', async (action, params) => (await paneNeutrino()).callRead(String(action || ''), (params || {}) as Record<string, unknown>), { refresh: false });
+  handle('neutrino-call-write', async (action, params) => auditNeutrino(`neutrino_${String(action || 'write')}`, `Neutrino ${String(action || 'action')}${params?.repo ? `: ${String(params.repo)}` : ''}`, async () => (await paneNeutrino()).callWrite(String(action || ''), (params || {}) as Record<string, unknown>)), { refresh: false });
+  const paneGraviton = async () => { const { Graviton } = await import('./graviton.mjs'); return new Graviton(); };
+  const auditGraviton = async (tool: string, title: string, fn: () => Promise<unknown>) => {
+    const request = { kind: 'graviton', tool, risk: 'write', source: 'graviton-view', chat: sessions.active, title } as Parameters<NonNullable<typeof approvals>['note']>[0];
+    try { const out = await fn(); approvals?.note(request, 'done'); return out; }
+    catch (error: unknown) { approvals?.note(request, 'failed'); throw error; }
+  };
+  handle('graviton-hosts', async () => (await paneGraviton()).hosts(), { refresh: false });
+  handle('graviton-read', async (host, action, params) => (await paneGraviton()).callRead(String(host || 'local'), String(action || ''), (params || {}) as Record<string, unknown>), { refresh: false });
+  handle('graviton-write', async (host, action, params) => auditGraviton(`graviton_${String(action || 'write')}`, `Graviton [${String(host || 'local')}] ${String(action || 'action')}`, async () => (await paneGraviton()).callWrite(String(host || 'local'), String(action || ''), (params || {}) as Record<string, unknown>)), { refresh: false });
+  handle('graviton-compose', async (host, action, params) => {
+    const cleanAct = String(action || 'ps');
+    if (cleanAct === 'ps' || cleanAct === 'logs') return (await paneGraviton()).compose({ host: String(host || 'local'), action: cleanAct, ...(params || {}) });
+    return auditGraviton(`graviton_compose_${cleanAct}`, `Graviton [${String(host || 'local')}] compose ${cleanAct}`, async () => (await paneGraviton()).compose({ host: String(host || 'local'), action: cleanAct, ...(params || {}) }));
+  }, { refresh: false });
+  const paneStratus = async () => { const { Stratus } = await import('./stratus.mjs'); return new Stratus(); };
+  const auditStratus = async (tool: string, title: string, fn: () => Promise<unknown>) => {
+    const request = { kind: 'stratus', tool, risk: 'write', source: 'stratus-view', chat: sessions.active, title } as Parameters<NonNullable<typeof approvals>['note']>[0];
+    try { const out = await fn(); approvals?.note(request, 'done'); return out; }
+    catch (error: unknown) { approvals?.note(request, 'failed'); throw error; }
+  };
+  handle('stratus-read', async (action, params) => (await paneStratus()).callRead(String(action || ''), (params || {}) as Record<string, unknown>), { refresh: false });
+  handle('stratus-write', async (action, params) => auditStratus(`stratus_${String(action || 'write')}`, `Stratus ${String(action || 'action')}${params?.project ? ` [${String(params.project)}]` : ''}`, async () => (await paneStratus()).callWrite(String(action || ''), (params || {}) as Record<string, unknown>)), { refresh: false });
+  const paneNexus = async () => { const { NexusPaneClient } = await import('./nexus-pane.mjs'); return new NexusPaneClient(); };
+  const auditNexus = async (tool: string, title: string, fn: () => Promise<unknown>) => {
+    const request = { kind: 'nexus', tool, risk: 'write', source: 'nexus-view', chat: sessions.active, title } as Parameters<NonNullable<typeof approvals>['note']>[0];
+    try { const out = await fn(); approvals?.note(request, 'done'); return out; }
+    catch (error: unknown) { approvals?.note(request, 'failed'); throw error; }
+  };
+  handle('nexus-read', async (action, params) => (await paneNexus()).callRead(String(action || ''), (params || {}) as Record<string, unknown>), { refresh: false });
+  handle('nexus-write', async (action, params) => auditNexus(`nexus_${String(action || 'write')}`, `Nexus ${String(action || 'action')}${params?.id ? `: ${String(params.id)}` : ''}`, async () => (await paneNexus()).callWrite(String(action || ''), (params || {}) as Record<string, unknown>)), { refresh: false });
   handle('git-push', async () => (await gitTools()).gitPush(await workFolder()), { refresh: false });
   handle('git-open-pr', async () => (await gitTools()).openPr(await workFolder()), { refresh: false });
   handle('git-walkthrough', async () => {
@@ -4291,6 +4323,211 @@ if (!earlyExit) app.whenReady().then(async () => {
     catch (error: unknown) { console.warn('Could not save a second opinion:', (error as Error).message); }
     closeWorkTurn({ id, reply, finished, signal });
   }
+  async function driveRound({
+    run,
+    config,
+    before,
+    root,
+    work,
+    at,
+    files = [],
+  }: {
+    run: AnyRecord;
+    config: import('../src/round-logic.js').RoundCommandConfig;
+    before: AnyRecord[];
+    root: string;
+    work: AnyRecord;
+    at: string;
+    files?: AnyRecord[];
+  }) {
+    const id = run.session as string, signal = run.controller.signal as AbortSignal, emit = (event: AnyRecord) => workRuns.emit(run as Parameters<typeof workRuns.emit>[0], event as unknown as Parameters<typeof workRuns.emit>[1]);
+    const turnStarted = Date.now();
+    let tools: InstanceType<typeof import('./work-tools.mjs').WorkTools> | undefined;
+    let opened: { entries: Map<string, AnyRecord>; failed: { name: string; message: string }[]; close: () => void } = { entries: new Map(), failed: [], close() {} };
+    let reply = '', finished = true;
+    const roundTranscript: string[] = [];
+
+    try {
+      const [sandbox, { WorkTools }, { runWork }, roundLogic, { runRoundCritics }, git] = await Promise.all([
+        import('./work-sandbox.mjs'),
+        import('./work-tools.mjs'),
+        import('./work-agent.mjs'),
+        import('../src/round-logic.js'),
+        import('./round-judge.mjs'),
+        gitTools(),
+      ]);
+      workSandbox ??= sandbox.sandboxWorks();
+      const sandboxed = await workSandbox;
+      const connectedMap = await integrationConnected();
+      const activeProvider = (['claude', 'gemini', 'codex'].includes(work.provider) ? work.provider : autoProviderOf(settings.workProvider || 'claude')) || 'claude';
+      const critics = roundLogic.assignCriticProviders({
+        activeProvider,
+        connected: {
+          claude: Boolean(connectedMap?.claude),
+          gemini: Boolean(connectedMap?.antigravity),
+          codex: Boolean(connectedMap?.codex),
+        },
+        multi: config.multi,
+      });
+
+      const workerBackend = backendOfProvider(activeProvider) || undefined;
+      const { provider: worker, settings: workerSettings } = workTaskProvider(workerBackend);
+      const attachedRoots = attachments.rootsFor(before as unknown as Parameters<typeof attachments.rootsFor>[0], files as { id: string }[]);
+      opened = await openConnectors();
+      const { GitHub, ghRunner } = await import('./github.mjs');
+      const { Neutrino } = await import('./neutrino.mjs');
+      const turn = { provider: worker, settings: workerSettings, pool: ({ claude: 'claude', antigravity: 'gemini' } as Record<string, string | undefined>)[workerSettings.backend] || null };
+      const webTools = await import('./web-tools.mjs');
+      const turnWeb = {
+        search: (options: AnyRecord) => workSeats ? workSeats.run('scout', turn as unknown as Parameters<NonNullable<typeof workSeats>['run']>[1], (seat: AnyRecord) => webTools.searchWeb({ provider: seat.provider, settings: seat.settings, ...options } as unknown as Parameters<typeof webTools.searchWeb>[0]), { short: true, signal, chat: id }) : webTools.searchWeb({ provider: worker, settings: workerSettings, ...options } as unknown as Parameters<typeof webTools.searchWeb>[0]),
+        read: (options: AnyRecord) => webTools.readWebPage({ BrowserWindow, session, ...(options as Omit<Parameters<typeof webTools.readWebPage>[0], 'BrowserWindow' | 'session'>) }),
+      };
+
+      tools = new WorkTools({
+        github: new GitHub({ run: ghRunner({ cwd: root }), cwd: root }),
+        nexus: await clusterFor(),
+        root,
+        neutrino: new Neutrino({ cwd: root }),
+        permission: work.permission,
+        sandboxed,
+        signal,
+        onEvent: emit,
+        allowed: allowedIn(id),
+        connectors: opened.entries,
+        attachments: attachedRoots.length ? { list: attachedRoots, files: localFiles.including(attachedRoots) } : null,
+        owner: id,
+        turn: at,
+        outsideWrites,
+        browser: fromRemote() ? remoteBrowser : agentBrowser,
+        simulators: await workSimulators?.(),
+        secrets: secretRequestManager,
+        web: turnWeb,
+        runCommand: sandboxed ? (options: AnyRecord) => sandbox.runInSandbox({ ...options, gitCommon: work.gitCommon, readable: attachedRoots.map(r => r.path) } as unknown as Parameters<typeof sandbox.runInSandbox>[0]) : ({ command, cwd, signal: stopped }: AnyRecord) => sandbox.plainCommand({ command, cwd, signal: stopped }),
+        onPermission: (permission: AnyRecord) => sessions.setWorkFor(id, { permission } as unknown as Parameters<typeof sessions.setWorkFor>[1]),
+        approve: (request: AnyRecord) => askWorkApproval(request, emit, signal, id),
+        sessions: sideSessions.link(() => id),
+        helper: ({ task, onEvent, role = 'scout', onSeat = () => {} }: AnyRecord) => {
+          const seat = workRoleProvider(role, turn);
+          onSeat(seat.seat);
+          return import('./work-agent.mjs').then(({ runHelper }) => runHelper({ provider: seat.provider, settings: seat.settings, root, sandboxed, task, signal, onEvent, web: turnWeb } as unknown as Parameters<typeof runHelper>[0]));
+        },
+        helpers: helperPool,
+        boards,
+      } as unknown as ConstructorParameters<typeof WorkTools>[0]);
+
+      const resolveCriticSeat = (critic: import('../src/round-logic.js').AssignedCritic) => {
+        const backend = backendOfProvider(critic.provider) || 'claude';
+        const picked = workTaskProvider(backend);
+        return {
+          provider: picked.provider as unknown as Parameters<typeof runRoundCritics>[0]['resolveSeat'] extends (c: never) => infer R ? (R extends { provider: infer P } ? P : never) : never,
+          settings: picked.settings,
+          model: modelOfSettings(picked.settings),
+        };
+      };
+
+      const deployedLine = critics
+        .map(c => `**${c.shortRole}** (${roundLogic.roundProviderLabel(c.provider)} · \`${resolveCriticSeat(c).model || 'default'}\`)`)
+        .join(' · ');
+      roundTranscript.push(`Deploying subagent judge panel: ${deployedLine}`);
+      emit({ type: 'text', text: roundTranscript.join('\n\n') });
+
+      let workingHistory = [...before];
+      let revisionPrompt = '';
+
+      for (let roundNum = 1; roundNum <= config.maxRounds; roundNum++) {
+        signal.throwIfAborted();
+        const shouldRunWorker = roundNum === 1 ? Boolean(config.prompt) : Boolean(revisionPrompt);
+        if (shouldRunWorker) {
+          const turnText = roundNum === 1
+            ? await skills.expand(config.prompt, root)
+            : revisionPrompt;
+          const workerOut = await runWork({
+            provider: worker as unknown as Parameters<typeof runWork>[0]['provider'],
+            settings: workerSettings,
+            text: turnText,
+            history: workingHistory as unknown as Parameters<typeof runWork>[0]['history'],
+            tools,
+            signal,
+            timeout: 60 * 60 * 1000,
+            rules: longTermMemory.workRules(),
+            onText: (value: string) => {
+              const prefix = roundTranscript.length ? `${roundTranscript.join('\n\n---\n\n')}\n\n---\n\n` : '';
+              emit({ type: 'text', text: `${prefix}**Round ${roundNum} — Main agent (${roundLogic.roundProviderLabel(activeProvider)}):**\n\n${value}` });
+            },
+            onThought: (thought: AnyRecord) => tools!.recordThought(thought as Parameters<NonNullable<typeof tools>['recordThought']>[0]),
+          } as unknown as Parameters<typeof runWork>[0]);
+          const workerText = String(workerOut || '').trim();
+          if (workerText) {
+            workingHistory = [
+              ...workingHistory,
+              { role: 'user', content: turnText, mode: 'work' },
+              { role: 'assistant', content: workerText, mode: 'work' },
+            ];
+            roundTranscript.push(`**Round ${roundNum} — Main agent (${roundLogic.roundProviderLabel(activeProvider)}):**\n\n${workerText}`);
+            emit({ type: 'text', text: roundTranscript.join('\n\n---\n\n') });
+          }
+        }
+
+        signal.throwIfAborted();
+        const changes = ((await git.reviewChanges({ folder: String(work.folder || root), ...work, root }).catch(() => null)) || { empty: true, what: 'workspace inspection', diff: '', untracked: [], truncated: false }) as AnyRecord;
+        const { outcomes, aggregate } = await runRoundCritics({
+          critics,
+          root,
+          sandboxed,
+          history: workingHistory as unknown as Parameters<typeof runRoundCritics>[0]['history'],
+          changes: changes as unknown as Parameters<typeof runRoundCritics>[0]['changes'],
+          prompt: config.prompt || String(before.findLast?.(e => e.role === 'user')?.content || ''),
+          round: roundNum,
+          maxRounds: config.maxRounds,
+          targetScore: config.targetScore,
+          signal,
+          tools,
+          resolveSeat: resolveCriticSeat as unknown as Parameters<typeof runRoundCritics>[0]['resolveSeat'],
+        });
+
+        const roundMd = roundLogic.formatRoundMarkdown({ round: roundNum, config, outcomes, aggregate });
+        roundTranscript.push(roundMd);
+        emit({ type: 'text', text: roundTranscript.join('\n\n---\n\n') });
+
+        if (aggregate.passed || roundNum >= config.maxRounds) break;
+
+        revisionPrompt = [
+          `Round ${roundNum} judge panel scored ${aggregate.averageScore ?? 'n/a'}/10 (target: ${config.targetScore}/10).`,
+          'Address the following critic findings before Round ' + (roundNum + 1) + ':',
+          aggregate.revisionBrief,
+          config.prompt ? `Original goal: ${config.prompt}` : '',
+        ].filter(Boolean).join('\n\n');
+      }
+
+      reply = roundTranscript.join('\n\n---\n\n') || 'Round evaluation completed.';
+    } catch (error: unknown) {
+      finished = false;
+      reply = signal.aborted
+        ? (roundTranscript.length ? `${roundTranscript.join('\n\n---\n\n')}\n\n---\n\n_Round loop stopped._` : 'The round loop was stopped.')
+        : (tools ? (await import('./work-agent.mjs')).unfinishedReply(tools, error) : `Round loop failed: ${(error as Error).message}`);
+    } finally {
+      opened.close();
+      await helperPool.endTurn(id).catch(() => {});
+    }
+
+    reply = await workCitations.linkCitations(reply, { root }).catch(() => reply);
+    try {
+      await sessions.append(id, [{
+        role: 'assistant',
+        content: reply,
+        at: new Date().toISOString(),
+        replyTo: at,
+        mode: 'work',
+        durationMs: Date.now() - turnStarted,
+        activity: tools?.activity.slice(-200) || [],
+        ...(tools?.tasks.length ? { tasks: tools.tasks } : {}),
+        ...(finished ? {} : { unfinished: true }),
+      }]);
+    } catch (error: unknown) {
+      console.warn('Could not save round turn:', (error as Error).message);
+    }
+    closeWorkTurn({ id, reply, finished, signal });
+  }
   let workStarting = false;
   handle('work-send', async (text, attached = []) => {
     if (typeof text !== 'string' || !text.trim() || text.length > 12000) throw new Error('Enter a message of 1–12,000 characters.');
@@ -4309,6 +4546,7 @@ if (!earlyExit) app.whenReady().then(async () => {
       }
       const place = () => { const { root, folder } = sessions.work()!; return checkWorkFolder(root || folder, { dataDir }); };
       const review = /^\/review(?:\s+([^]*))?$/i.exec(text.trim()), councilAsk = /^\/council\s+([^]+)$/i.exec(text.trim()), investAsk = (await import('./investigate.mjs')).parseInvestigateCommand(text);
+      const roundAsk = (await import('../src/round-logic.js')).parseRoundCommand(text);
       if (investAsk.matched && !investAsk.question) throw new Error('Ask a question after /investigate, such as “/investigate how does attention scale cleanly?”.');
       const planAsk = (await import('./boards.mjs')).parsePlanCommand(text);
       if (planAsk.matched && !planAsk.prompt) throw new Error('Describe what you want to plan after /plan, such as “/plan refactor auth pipeline”.');
@@ -4338,7 +4576,7 @@ if (!earlyExit) app.whenReady().then(async () => {
       const workPromptText = planAsk.matched
         ? `${planAsk.prompt}\n\n[Project Planning Mode (/plan)]\nInspect the workspace first if relevant, then call the \`board_plan\` tool to create a visual Miro board (3–6 frames, sticky cards, shapes, and connectors mapping architecture, milestones, dependencies, risks, and verification) AND write a comprehensive Markdown project plan in your response covering architecture, phased roadmap, tasks, risks, and verification.`
         : text.trim();
-      run.finished = (investAsk.matched ? driveWorkInvestigate({ run, question: investAsk.question, root, at }) : review ? driveReview({ run, reviewer: reviewer!, changes: changes!, focus: review[1]?.trim() || '', before, root }) : councilAsk ? driveSwarm({ run, prompt: councilAsk[1].trim(), before, root, work: sessions.work()!, at }) : driveWork({ run, text: workPromptText, before, root, work: sessions.work()!, at, files })).catch((error: unknown) => console.warn('Work turn failed:', (error as Error).message));
+      run.finished = (investAsk.matched ? driveWorkInvestigate({ run, question: investAsk.question, root, at }) : roundAsk.matched ? driveRound({ run, config: roundAsk, before, root, work: sessions.work()!, at, files }) : review ? driveReview({ run, reviewer: reviewer!, changes: changes!, focus: review[1]?.trim() || '', before, root }) : councilAsk ? driveSwarm({ run, prompt: councilAsk[1].trim(), before, root, work: sessions.work()!, at }) : driveWork({ run, text: workPromptText, before, root, work: sessions.work()!, at, files })).catch((error: unknown) => console.warn('Work turn failed:', (error as Error).message));
       return { session: sessions.active, history, sessions: sessions.state() };
     } finally { workStarting = false; }
   }, { refresh: false });
@@ -5440,6 +5678,48 @@ if (!earlyExit) app.whenReady().then(async () => {
   })().finally(() => { importing = null; });
   const importSummary = ({ added, updated, kept, failed }: AnyRecord) => [added ? `Imported ${added} ${added === 1 ? 'chat' : 'chats'} from Claude Code.` : updated ? '' : 'No new chats in Claude Code.', updated ? `Updated ${updated}.` : '', kept ? `Left ${kept} you’ve changed or deleted here.` : '', failed ? `Couldn’t read ${failed}.` : ''].filter(Boolean).join(' ');
   handle('claude-import', async () => { const result = await importClaudeCode(); notify(importSummary(result)); return { ...result, text: importSummary(result) }; }, { refresh: false });
+
+  // Antigravity & ChatGPT Codex chat imports (external-session-import.mjs) — read-only, sharing the import manifest with collision-free agy-* / cdx-* ids.
+  const extImport = await import('./external-session-import.mjs');
+  let extImporting: Promise<AnyRecord> | null = null;
+  const runExternalSessionImport = (
+    label: string,
+    discover: () => Promise<{ groups: any[] }>,
+    convert: (opts: { todo: any[]; sessionsDir: string; dataDir: string; onProgress: (p: { done: number; total: number }) => void }) => Promise<{ chats: any[]; failed: Array<{ id: string; message: string }> }>,
+  ) => extImporting ??= (async () => {
+    const manifest: AnyRecord = await core.readJSON(importRecord, null) || {};
+    const { groups } = await discover();
+    const { todo, kept } = claudeImport.planImport(groups, manifest, { sessionById: id => { try { return sessions.find(id); } catch { return null; } }, busy: id => id === sessions.active || workRuns.has(id) });
+    if (!todo.length) {
+      const counts = { total: groups.length, added: 0, updated: 0, kept: kept.length, failed: 0 };
+      return { ...counts, text: extImport.formatImportSummary(label, counts) };
+    }
+    notify(`Importing ${todo.length} ${label} ${todo.length === 1 ? 'chat' : 'chats'}…`);
+    const { chats, failed } = await convert({
+      todo,
+      sessionsDir: file('sessions'),
+      dataDir,
+      onProgress: ({ done, total }) => notify(`Importing ${label} chats: ${done} of ${total}`),
+    });
+    const ready = chats.filter((chat: AnyRecord) => chat.turns);
+    const before = new Set(ready.filter((chat: AnyRecord) => manifest[chat.id]).map((chat: AnyRecord) => chat.id));
+    const added = await sessions.addImported(ready);
+    for (const { id, signature, turns } of chats) manifest[id] = { signature, turns };
+    await core.writeJSON(importRecord, manifest);
+    for (const { id, message } of failed) console.warn(`Skipped a ${label} session (${id}):`, message);
+    const counts = { total: groups.length, added, updated: before.size, kept: kept.length, failed: failed.length };
+    return { ...counts, text: extImport.formatImportSummary(label, counts) };
+  })().finally(() => { extImporting = null; });
+  handle('antigravity-import', async () => {
+    const result = await runExternalSessionImport('Antigravity', () => extImport.findAntigravitySessions(), extImport.convertAntigravitySessions);
+    notify(result.text);
+    return result;
+  }, { refresh: false });
+  handle('codex-import', async () => {
+    const result = await runExternalSessionImport('ChatGPT Codex', () => extImport.findCodexSessions(), extImport.convertCodexSessions);
+    notify(result.text);
+    return result;
+  }, { refresh: false });
   app.on('will-quit', () => { importWorker?.stop(); });
   // Claude sync (claude-sync.mjs): Claude Code is used on the MacBook, so its chats and pages come from Fairy there,
   // over the face link. Pages whose files are gone there are downloaded here from claude.ai, with your sign-in.
@@ -5474,6 +5754,19 @@ if (!earlyExit) app.whenReady().then(async () => {
       const tools = await Promise.race([client.connect(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('It took too long to start.')), 20000))]);
       return tools.map(tool => tool.remote);
     } finally { client.close(); }
+  }, { refresh: false });
+  handle('mcp-app-check', async options => {
+    const { checkMcpApp } = await import('./mcp-installer.mjs');
+    const opts = options && typeof options === 'object' ? options : {};
+    return checkMcpApp(opts as Parameters<typeof checkMcpApp>[0]);
+  }, { refresh: false });
+  handle('mcp-app-install', async options => {
+    const { installOrUpdateMcpApp } = await import('./mcp-installer.mjs');
+    const opts = options && typeof options === 'object' ? options : {};
+    return installOrUpdateMcpApp(
+      opts as Parameters<typeof installOrUpdateMcpApp>[0],
+      { connectors: connectors as NonNullable<Parameters<typeof installOrUpdateMcpApp>[1]>['connectors'] },
+    );
   }, { refresh: false });
   const { Terminals } = await import('./terminal.mjs');
   // A terminal's output and its end: to this Mac's window always, and on to a face's window only for a terminal that
@@ -5691,9 +5984,41 @@ if (!earlyExit) app.whenReady().then(async () => {
     const { checkWorkFolder } = await import('./work-sandbox.mjs');
     return finish(checkWorkFolder(chosen.filePaths[0], { dataDir }));
   });
+  let localSshBrowser: { browse: (options?: Record<string, unknown>) => Promise<unknown> } | null = null;
   handle('mini-browse-dir', async (options = {}) => {
+    const sshHost = typeof options?.host === 'string' ? options.host.trim() : '';
+    if (sshHost) {
+      if (!localSshBrowser) {
+        const { createMiniSshBrowser } = await import('./mini-ssh-browse.mjs');
+        localSshBrowser = createMiniSshBrowser();
+      }
+      return localSshBrowser.browse({
+        path: options?.path,
+        host: sshHost,
+        showHidden: options?.showHidden === true,
+      });
+    }
     const { listLocalWorkDir } = await import('./work-folders.mjs');
     return listLocalWorkDir(options?.path, { dataDir, showHidden: options?.showHidden === true });
+  }, { refresh: false });
+  handle('work-create-project', async (options = {}) => {
+    const { createGitProject } = await import('./work-folders.mjs');
+    return createGitProject({ name: options?.name, parentDir: options?.parentDir, dataDir });
+  }, { refresh: false });
+  handle('work-clone-repo', async (options = {}) => {
+    const { cloneGitRepo } = await import('./work-folders.mjs');
+    return cloneGitRepo({ target: options?.target, kind: options?.kind, parentDir: options?.parentDir, name: options?.name, dataDir });
+  }, { refresh: false });
+  handle('work-pick-native-folder', async (options = {}) => {
+    const chosen = await dialog.showOpenDialog(window!, {
+      title: 'Choose a project folder',
+      buttonLabel: 'Work here',
+      properties: ['openDirectory', 'createDirectory'],
+      ...(typeof options?.defaultPath === 'string' && options.defaultPath ? { defaultPath: options.defaultPath } : settings.workFolder ? { defaultPath: settings.workFolder } : {}),
+    });
+    if (chosen.canceled || !chosen.filePaths[0]) return null;
+    const { checkWorkFolder } = await import('./work-sandbox.mjs');
+    return checkWorkFolder(chosen.filePaths[0], { dataDir });
   }, { refresh: false });
   // Fairy Scratch's state for Settings, a trim now, and the folder in Finder (on this Mac).
   let scratchTrimmed: AnyRecord | null = null;
@@ -6146,6 +6471,15 @@ if (!earlyExit) app.whenReady().then(async () => {
       list: async () => ({ items: boards.list().slice(0, 50) }),
       get: async (id: string) => phoneBoardDetail(await boards.get(id)),
     },
+    vorssaintSync: await (async () => {
+      const { createVorssaintSyncStore } = await import('./vorssaint-sync.mjs');
+      const syncStore = createVorssaintSyncStore();
+      return {
+        snapshot: () => syncStore.snapshot(),
+        todoAction: (payload: Record<string, unknown>) => syncStore.todoAction(payload),
+        noteAction: (payload: Record<string, unknown>) => syncStore.noteAction(payload),
+      };
+    })(),
     assist: (request: AnyRecord) => assistAudioPulse!(request),
     listening: (on: boolean) => {
       const was = phoneListening();
@@ -6257,7 +6591,10 @@ if (!earlyExit) app.whenReady().then(async () => {
       if (kind === 'brief') checkInState.lastBrief = checkIns.today(now); else checkInState.lastCheck = now.toISOString();
       await saveCheckIns();
       try {
-        const task = googleTaskProvider({ settings, provider: conversationProvider(), codex, claude, antigravity, connected: await integrationConnected() }) as AnyRecord;
+        const connectedMap = await integrationConnected();
+        const task = (kind === 'brief'
+          ? briefTaskProvider({ settings, provider: conversationProvider(), codex, claude, antigravity, connected: connectedMap, antigravityModels: antigravityStatus?.models })
+          : googleTaskProvider({ settings, provider: conversationProvider(), codex, claude, antigravity, connected: connectedMap })) as AnyRecord;
         const input = { ...task, gmail, calendar, work: workSummary(since), told: checkInState.told, topics: checkInState.checkIns.topics, signal: controller.signal, now };
         const call = { provider: task.settings?.backend || settings.backend, model: modelOfSettings(task.settings || settings), ...(task.fallbackFrom ? { fallbackFrom: task.fallbackFrom } : {}) };
         if (kind === 'brief') {

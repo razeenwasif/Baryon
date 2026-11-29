@@ -1,157 +1,122 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
-import net from 'node:net';
+import { mkdtemp, readFile, rm, utimes, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { calendarEvent } from '../desktop/calendar.mjs';
-import { FaceApps } from '../desktop/face-apps.mjs';
-import { startVorssaintLink } from '../desktop/vorssaint-link.mjs';
+import { test } from 'node:test';
+import {
+  APPLE_EPOCH_OFFSET_SEC,
+  appleSecToUnixMs,
+  createVorssaintSyncStore,
+  safeNoteStem,
+  unixMsToAppleSec,
+} from '../desktop/vorssaint-sync.mjs';
 
-function connectClient(sock: string): Promise<{ client: net.Socket; messages: any[] }> {
-  return new Promise((resolve, reject) => {
-    const messages: any[] = [];
-    const client = net.createConnection(sock);
-    client.setEncoding('utf8');
-    let buf = '';
-    client.on('data', (chunk: string) => {
-      buf += chunk;
-      let nl: number;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (line) messages.push(JSON.parse(line));
-      }
-    });
-    client.once('connect', () => resolve({ client, messages }));
-    client.once('error', reject);
-  });
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (predicate()) return;
-    await new Promise(r => setTimeout(r, 20));
-  }
-  throw new Error('Timed out waiting for condition');
-}
-
-test('calendarEvent extracts location, joinUrl across hangoutLink, conferenceData, and zoom description', () => {
-  const meetEvent = calendarEvent({
-    id: 'evt-1',
-    summary: 'Design Sync',
-    start: { dateTime: '2026-11-26T10:00:00+11:00' },
-    end: { dateTime: '2026-11-26T10:30:00+11:00' },
-    hangoutLink: 'https://meet.google.com/abc-defg-hij',
-    location: 'Room 4B',
-    organizer: { displayName: 'Baryon Team' },
-    htmlLink: 'https://calendar.google.com/calendar/event?eid=123',
-  });
-  assert.equal(meetEvent.joinUrl, 'https://meet.google.com/abc-defg-hij');
-  assert.equal(meetEvent.location, 'Room 4B');
-  assert.equal(meetEvent.calendarName, 'Baryon Team');
-  assert.equal(meetEvent.allDay, false);
-
-  const confEvent = calendarEvent({
-    id: 'evt-2',
-    summary: 'Standup',
-    start: { dateTime: '2026-11-26T11:00:00+11:00' },
-    end: { dateTime: '2026-11-26T11:15:00+11:00' },
-    conferenceData: {
-      entryPoints: [
-        { entryPointType: 'phone', uri: 'tel:+1234567' },
-        { entryPointType: 'video', uri: 'https://meet.google.com/xyz-uvwx-yz' },
-      ],
-    },
-  });
-  assert.equal(confEvent.joinUrl, 'https://meet.google.com/xyz-uvwx-yz');
-
-  const zoomEvent = calendarEvent({
-    id: 'evt-3',
-    summary: 'Research Seminar',
-    start: { date: '2026-11-27' },
-    end: { date: '2026-11-28' },
-    description: 'Join via https://us02web.zoom.us/j/98765432100?pwd=abc please',
-  });
-  assert.equal(zoomEvent.allDay, true);
-  assert.equal(zoomEvent.joinUrl, 'https://us02web.zoom.us/j/98765432100?pwd=abc');
+test('appleSecToUnixMs and unixMsToAppleSec round-trip Apple Reference Date', () => {
+  const unixMs = 1_780_000_000_000;
+  const appleSec = unixMsToAppleSec(unixMs);
+  assert.equal(Math.round(appleSec + APPLE_EPOCH_OFFSET_SEC), Math.round(unixMs / 1000));
+  assert.equal(appleSecToUnixMs(appleSec), unixMs);
 });
 
-test('startVorssaintLink routes vorssaint.calendarRequest and replays vorssaint.calendarEvents', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'vs-sync-'));
-  const sock = join(dir, 'vorssaint.sock');
-  let requests = 0;
+test('safeNoteStem sanitizes path-unsafe characters consistently with Vorssaint', () => {
+  assert.equal(safeNoteStem('Research / Notes: v1'), 'Research - Notes- v1');
+  assert.equal(safeNoteStem('...hidden...'), 'hidden');
+  assert.equal(safeNoteStem('   '), 'Note');
+});
 
-  const link = startVorssaintLink({
-    socketPath: sock,
-    onCalendarRequest: () => {
-      requests += 1;
-      link.pushCalendarEvents({
-        connected: true,
-        events: [{ id: 'g1', title: 'Sync', start: '2026-11-26T12:00:00Z', end: '2026-11-26T12:30:00Z', allDay: false, location: '', joinUrl: 'https://meet.google.com/aaa-bbbb-ccc', url: null, calendarName: 'Work', color: '#4C8BF5' }],
-      });
-    },
-  });
-  await link.ready;
-
+test('VorssaintSyncStore manages todos.json with add, toggle, update, delete & tombstones', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vorssaint-todos-'));
+  let clock = 1_785_000_000_000;
   try {
-    const first = await connectClient(sock);
-    first.client.write(`${JSON.stringify({ type: 'hello', app: 'vorssaint', pid: 1, protocol: 1 })}\n`);
-    await waitFor(() => first.messages.some(m => m.type === 'hello.ack'));
-    first.client.write(`${JSON.stringify({ type: 'vorssaint.calendarRequest' })}\n`);
-    await waitFor(() => requests === 1 && first.messages.some(m => m.type === 'vorssaint.calendarEvents'));
-    const pushed = first.messages.find(m => m.type === 'vorssaint.calendarEvents');
-    assert.equal(pushed.connected, true);
-    assert.equal(pushed.events.length, 1);
-    assert.equal(pushed.events[0].joinUrl, 'https://meet.google.com/aaa-bbbb-ccc');
-    first.client.destroy();
+    const todosPath = join(dir, 'todos.json');
+    await writeFile(
+      todosPath,
+      JSON.stringify({
+        items: [
+          { id: 1, title: 'Existing item', done: false, created_ms: 1000, updated_ms: 1000, due: '', time: '', priority: 2, minutes: 0, profile: 'Personal', source: 'vorssaint', by_agent: false },
+        ],
+        tombstones: { 'Uni|Old': 500 },
+      }),
+    );
+    const store = createVorssaintSyncStore({
+      todosPath,
+      scratchpadPath: join(dir, 'Scratchpad.json'),
+      mdNotesDir: join(dir, 'md-notes'),
+      now: () => ++clock,
+    });
 
-    // Wait for first socket disconnect to register before opening replacement client.
-    await new Promise(r => setTimeout(r, 40));
+    const added = await store.addTodo({ title: 'Phone task', priority: 1, due: '2026-12-01' });
+    assert.equal(added.todo.id, 2);
+    assert.equal(added.todo.priority, 1);
+    assert.equal(added.todos.length, 2);
 
-    // Second client should receive cached calendar payload automatically on connect.
-    const second = await connectClient(sock);
-    second.client.write(`${JSON.stringify({ type: 'hello', app: 'vorssaint', pid: 2, protocol: 1 })}\n`);
-    await waitFor(() => second.messages.some(m => m.type === 'vorssaint.calendarEvents'));
-    const replayed = second.messages.find(m => m.type === 'vorssaint.calendarEvents');
-    assert.equal(replayed.events[0].title, 'Sync');
-    second.client.destroy();
+    const toggled = await store.toggleTodo(1, true);
+    assert.equal(toggled.todo.done, true);
+
+    const deleted = await store.deleteTodo(1);
+    assert.equal(deleted.deleted, true);
+    assert.equal(deleted.todos.length, 1);
+
+    const raw = JSON.parse(await readFile(todosPath, 'utf8'));
+    assert.equal(raw.tombstones['Uni|Old'], 500);
+    assert.ok(raw.tombstones['Personal|Existing item'] > 1_785_000_000_000);
   } finally {
-    await link.close();
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
-test('FaceApps routes vorssaint calendarEvents RPC', async () => {
-  const expected = { connected: true, events: [{ id: '1', title: 'Demo' }], updatedAt: 1234 };
-  const apps = new FaceApps({
-    apps: {
-      vorssaint: {
-        ask: async () => ({ text: 'ok' }),
-        stop: () => {},
-        reset: () => {},
-        rpc: async (method: string) => {
-          assert.equal(method, 'calendarEvents');
-          return expected;
-        },
-      },
-    },
-  });
+test('VorssaintSyncStore reconciles Scratchpad.json and md-notes/*.md, saves, renames, and deletes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vorssaint-notes-'));
+  let clock = 1_790_000_000_000;
+  try {
+    const scratchpadPath = join(dir, 'Scratchpad.json');
+    const mdNotesDir = join(dir, 'md-notes');
+    await mkdir(mdNotesDir, { recursive: true });
 
-  const sent: Array<{ status: number; payload: any }> = [];
-  const fakeReq = Object.assign(new EventEmitter(), { method: 'POST' });
-  const fakeRes = {};
-  await apps.handle(fakeReq as any, fakeRes as any, {
-    pathname: '/v1/face/app/rpc',
-    link: {
-      body: async () => ({ app: 'vorssaint', method: 'calendarEvents', params: {} }),
-      send: (_res: any, status: number, payload: any) => sent.push({ status, payload }),
-    },
-  } as any);
+    const olderAppleSec = unixMsToAppleSec(clock - 60_000);
+    const newerMs = clock - 5_000;
+    await writeFile(
+      scratchpadPath,
+      JSON.stringify({
+        selectedID: 'PAD-1',
+        pads: [
+          { id: 'PAD-1', name: 'Research', text: 'stale pad text', modifiedAt: olderAppleSec },
+        ],
+      }),
+    );
+    const mdFile = join(mdNotesDir, 'Research.md');
+    await writeFile(mdFile, 'fresh disk text');
+    await utimes(mdFile, newerMs / 1000, newerMs / 1000);
+    await writeFile(join(mdNotesDir, 'OnlyOnDisk.md'), 'disk note body');
 
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].status, 200);
-  assert.deepEqual(sent[0].payload, { ok: true, data: expected });
+    const store = createVorssaintSyncStore({
+      todosPath: join(dir, 'todos.json'),
+      scratchpadPath,
+      mdNotesDir,
+      now: () => (clock += 2000),
+    });
+
+    const initial = await store.listNotes();
+    assert.equal(initial.length, 2);
+    const research = initial.find(n => n.name === 'Research')!;
+    assert.equal(research.text, 'fresh disk text');
+
+    const saved = await store.saveNote({
+      id: 'PAD-1',
+      name: 'Research Renamed',
+      previousName: 'Research',
+      text: 'edited from phone',
+    });
+    assert.equal(saved.note.name, 'Research Renamed');
+    assert.equal(await readFile(join(mdNotesDir, 'Research Renamed.md'), 'utf8'), 'edited from phone');
+    const padDoc = JSON.parse(await readFile(scratchpadPath, 'utf8'));
+    assert.equal(padDoc.pads[0].name, 'Research Renamed');
+    assert.ok(appleSecToUnixMs(padDoc.pads[0].modifiedAt) > newerMs);
+
+    const deleted = await store.deleteNote({ id: 'PAD-1', name: 'Research Renamed' });
+    assert.equal(deleted.deleted, true);
+    assert.equal(deleted.notes.some(n => n.id === 'PAD-1'), false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

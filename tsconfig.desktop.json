@@ -29,7 +29,8 @@
     "src/model-menu.ts",
     "src/auto-caption.ts",
     "src/diff-walkthrough.ts",
-    "src/usage-logic.ts"
+    "src/usage-logic.ts",
+    "src/round-logic.ts"
   ],
   "exclude": [
     "node_modules",

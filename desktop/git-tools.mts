@@ -38,6 +38,8 @@ export interface GitStatusResult {
   origin?: boolean;
   files: GitStatusFile[];
   truncated?: boolean;
+  added?: number;
+  removed?: number;
 }
 
 export interface GitDiffOptions {
@@ -348,13 +350,35 @@ export function parseStatus(output: string): ParsedGitStatus {
   }
   return { branch, ahead, behind, upstream, files };
 }
+async function workingDiffTotals(root: string): Promise<{ added: number; removed: number }> {
+  const sumOutput = (output: string): { added: number; removed: number } =>
+    parseNumstat(output, 1000).reduce(
+      (acc, file) => ({ added: acc.added + (file.added || 0), removed: acc.removed + (file.removed || 0) }),
+      { added: 0, removed: 0 },
+    );
+  try {
+    return sumOutput(await git(root, ['diff', ...QUIET, '--numstat', 'HEAD']));
+  } catch {
+    try {
+      const staged = sumOutput(await git(root, ['diff', ...QUIET, '--numstat', '--cached']));
+      const unstaged = sumOutput(await git(root, ['diff', ...QUIET, '--numstat']));
+      return { added: staged.added + unstaged.added, removed: staged.removed + unstaged.removed };
+    } catch {
+      return { added: 0, removed: 0 };
+    }
+  }
+}
+
 export async function gitStatus(root: string): Promise<GitStatusResult> {
   let output: string;
   try { output = await git(root, ['status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all']); }
   catch (error: unknown) { if (errorCode(error) === 128 && /not a git repository/i.test(errorMsg(error))) return { repo: false, files: [] }; throw error; }
   const status = parseStatus(output);
-  const origin = (await git(root, ['remote'])).split('\n').includes('origin');
-  return { repo: true, ...status, origin, files: status.files.slice(0, MAX_FILES), truncated: status.files.length > MAX_FILES };
+  const [origin, totals] = await Promise.all([
+    git(root, ['remote']).then(out => out.split('\n').includes('origin')),
+    status.files.length ? workingDiffTotals(root) : Promise.resolve({ added: 0, removed: 0 }),
+  ]);
+  return { repo: true, ...status, origin, files: status.files.slice(0, MAX_FILES), truncated: status.files.length > MAX_FILES, added: totals.added, removed: totals.removed };
 }
 export async function gitDiff(root: string, path: string, { staged = false, untracked = false }: GitDiffOptions = {}): Promise<string> {
   checkedPath(path);

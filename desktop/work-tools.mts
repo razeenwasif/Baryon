@@ -69,9 +69,24 @@ export interface WorkActivityStep {
 export interface WorkSeatInfo {
   model: string;
   role?: string;
+  provider?: string;
   standIn?: boolean;
   effort?: string;
   why?: string;
+}
+
+export interface WorkSubagentInfo {
+  id: string;
+  role: string;
+  shortRole?: string;
+  provider: string;
+  model?: string;
+  round?: number;
+  maxRounds?: number | null;
+  targetScore?: number;
+  status?: string;
+  score?: number | null;
+  summary?: string;
 }
 
 export interface WorkActivityRow {
@@ -94,6 +109,7 @@ export interface WorkActivityRow {
   run?: string;
   session?: string;
   seat?: WorkSeatInfo;
+  subagent?: WorkSubagentInfo;
   kind?: string;
   text?: string;
   durationMs?: number;
@@ -896,8 +912,8 @@ export class WorkTools {
     const row = this.activity[before];
     try { this.audit({ tool: name, kind: row?.tool || name, summary: row?.summary || name, ok: result?.success !== false }); } catch {}
   }
-  begin(tool: string, summary: unknown): WorkActivityRow {
-    const row: WorkActivityRow = { id: randomUUID(), tool, summary: clip(summary, 300), status: 'running', startedAt: Date.now() };
+  begin(tool: string, summary: unknown, extra: Partial<WorkActivityRow> = {}): WorkActivityRow {
+    const row: WorkActivityRow = { ...extra, id: randomUUID(), tool, summary: clip(summary, 300), status: 'running', startedAt: Date.now() };
     this.activity.push(row); this.onEvent({ type: 'tool', row });
     return row;
   }

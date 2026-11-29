@@ -1,5 +1,16 @@
 import { DEFAULTS } from '../src/defaults.js';
 
+export const DEFAULT_HYDROGEN_MODEL = 'gemini-4-hydrogen-high';
+
+export function resolveHydrogenModel(models?: readonly string[] | null): string {
+  const list = Array.isArray(models) ? models.filter((m): m is string => typeof m === 'string' && Boolean(m.trim())) : [];
+  for (const preferred of ['gemini-4-hydrogen-high', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low']) {
+    if (list.includes(preferred)) return preferred;
+  }
+  const matched = list.find(model => /^gemini-4-hydrogen/i.test(model));
+  return matched || DEFAULT_HYDROGEN_MODEL;
+}
+
 export interface IntegrationSettings {
   backend?: string;
   integrationProvider?: string;
@@ -7,6 +18,7 @@ export interface IntegrationSettings {
   desktopModel?: string;
   desktopReasoning?: string;
   claudeModel?: string;
+  antigravityModel?: string;
   model?: string;
   reasoning?: string;
   [key: string]: unknown;
@@ -21,6 +33,10 @@ export interface GoogleTaskProviderOptions<TProvider = unknown> {
   claude?: TProvider;
   antigravity?: TProvider;
   connected?: Partial<Record<IntegrationProviderKey | string, boolean>> | null;
+}
+
+export interface BriefTaskProviderOptions<TProvider = unknown> extends GoogleTaskProviderOptions<TProvider> {
+  antigravityModels?: readonly string[] | null;
 }
 
 export interface PickedIntegrationProvider<TProvider = unknown> {
@@ -79,4 +95,36 @@ export function googleTaskProvider<TProvider = unknown>({
   if (preferred === 'antigravity' || preferred === 'claude') return pickFor(preferred, { settings, provider, codex, claude, antigravity });
   if (['openai', 'codex'].includes(settings.backend ?? '')) return { provider, settings };
   return pickFor('codex', { settings, provider, codex, claude, antigravity });
+}
+
+// Morning briefs always prefer Antigravity's Hydrogen model, falling back only when Antigravity is offline.
+export function briefTaskProvider<TProvider = unknown>({
+  settings,
+  provider,
+  codex,
+  claude,
+  antigravity,
+  connected = null,
+  antigravityModels = null,
+}: BriefTaskProviderOptions<TProvider>): PickedIntegrationProvider<TProvider> | null {
+  const hydrogenModel = resolveHydrogenModel(antigravityModels);
+  const hydrogenSeat = (): PickedIntegrationProvider<TProvider> => ({
+    provider: antigravity,
+    settings: {
+      ...settings,
+      backend: 'antigravity',
+      antigravityModel: hydrogenModel,
+      reasoning: 'high',
+    },
+  });
+  if (!connected || typeof connected !== 'object' || connected.antigravity !== false) {
+    return hydrogenSeat();
+  }
+  const fallbackOrder: IntegrationProviderKey[] = ['codex', 'claude', 'openai'];
+  for (const candidate of fallbackOrder) {
+    if (connected[candidate] !== true) continue;
+    const picked = pickFor(candidate, { settings, provider, codex, claude, antigravity });
+    if (picked) return { ...picked, fallbackFrom: 'antigravity' };
+  }
+  return hydrogenSeat();
 }

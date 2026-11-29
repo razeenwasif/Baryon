@@ -497,6 +497,98 @@ final class LinkClient {
         catch { throw LinkError.refused(Self.words(for: error)) }
     }
 
+    // MARK: - Vorssaint Notes & Tasks Sync
+    func vorssaintSync() async throws -> VorssaintSyncSnapshot {
+        #if DEBUG
+        if Demo.on { return Demo.vorssaintSync }
+        #endif
+        guard let pairing else { throw LinkError.removed }
+        do { return try await send(request(pairing, path: "/v1/vorssaint-sync"), using: pairing) }
+        catch { throw LinkError.refused(Self.words(for: error)) }
+    }
+
+    func vorssaintAddTodo(title: String, due: String = "", time: String = "", priority: Int = 0, profile: String = "Personal") async throws -> VorssaintTodoReply {
+        #if DEBUG
+        if Demo.on {
+            let nextId = (Demo.vorssaintSync.todos.map(\.id).max() ?? 0) + 1
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            let created = VorssaintTodo(id: nextId, title: title, done: false, created_ms: nowMs, updated_ms: nowMs, due: due, time: time, priority: priority, minutes: 0, profile: profile, source: "baryon-phone", by_agent: false)
+            return VorssaintTodoReply(todo: created, deleted: nil, todos: [created] + Demo.vorssaintSync.todos)
+        }
+        #endif
+        return try await postVorssaint("/v1/vorssaint-todo", body: [
+            "action": "add",
+            "title": title,
+            "due": due,
+            "time": time,
+            "priority": priority,
+            "profile": profile,
+        ])
+    }
+
+    func vorssaintToggleTodo(id: Int64, done: Bool) async throws -> VorssaintTodoReply {
+        #if DEBUG
+        if Demo.on {
+            let todos = Demo.vorssaintSync.todos.map { item -> VorssaintTodo in
+                guard item.id == id else { return item }
+                var copy = item; copy.done = done; return copy
+            }
+            return VorssaintTodoReply(todo: todos.first { $0.id == id }, deleted: nil, todos: todos)
+        }
+        #endif
+        return try await postVorssaint("/v1/vorssaint-todo", body: [
+            "action": "toggle",
+            "id": id,
+            "done": done,
+        ])
+    }
+
+    func vorssaintDeleteTodo(id: Int64) async throws -> VorssaintTodoReply {
+        #if DEBUG
+        if Demo.on {
+            return VorssaintTodoReply(todo: nil, deleted: true, todos: Demo.vorssaintSync.todos.filter { $0.id != id })
+        }
+        #endif
+        return try await postVorssaint("/v1/vorssaint-todo", body: [
+            "action": "delete",
+            "id": id,
+        ])
+    }
+
+    func vorssaintSaveNote(id: String? = nil, name: String, previousName: String? = nil, text: String) async throws -> VorssaintNoteReply {
+        #if DEBUG
+        if Demo.on {
+            let note = VorssaintNote(id: id ?? UUID().uuidString, name: name, text: text, updatedAt: ISO8601DateFormatter().string(from: .now), updatedMs: Date.now.timeIntervalSince1970 * 1000)
+            return VorssaintNoteReply(note: note, deleted: nil, notes: [note] + Demo.vorssaintSync.notes.filter { $0.id != note.id })
+        }
+        #endif
+        var body: [String: Any] = ["action": "save", "name": name, "text": text]
+        if let id, !id.isEmpty { body["id"] = id }
+        if let previousName, !previousName.isEmpty { body["previousName"] = previousName }
+        return try await postVorssaint("/v1/vorssaint-note", body: body)
+    }
+
+    func vorssaintDeleteNote(id: String?, name: String) async throws -> VorssaintNoteReply {
+        #if DEBUG
+        if Demo.on {
+            return VorssaintNoteReply(note: nil, deleted: true, notes: Demo.vorssaintSync.notes.filter { $0.id != id && $0.name != name })
+        }
+        #endif
+        var body: [String: Any] = ["action": "delete", "name": name]
+        if let id, !id.isEmpty { body["id"] = id }
+        return try await postVorssaint("/v1/vorssaint-note", body: body)
+    }
+
+    private func postVorssaint<Reply: Decodable>(_ path: String, body: [String: Any]) async throws -> Reply {
+        guard let pairing else { throw LinkError.removed }
+        var ask = request(pairing, path: path)
+        ask.httpMethod = "POST"
+        ask.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        ask.httpBody = try JSONSerialization.data(withJSONObject: body)
+        do { return try await send(ask, using: pairing) }
+        catch { throw LinkError.refused(Self.words(for: error)) }
+    }
+
     // Your week for the dashboard in Make: the Mac's calendar and inbox count. force skips the Mac's five-minute cache.
     func week(force: Bool = false) async throws -> WeekData {
         #if DEBUG

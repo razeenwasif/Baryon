@@ -741,19 +741,23 @@ export class Neutrino {
   }
 
   async status() {
-    const [engine, ci, inbox, mirrors] = await Promise.all([
+    const [engine, localEngine, ci, inbox, mirrors] = await Promise.all([
       this.engineInfo().catch(() => null),
+      this.engineInfo({ local: true }).catch(() => null),
       this.ciInfo().catch(() => null),
       this.inbox({ limit: 30 }).catch(() => null),
       this.mirrors().catch(() => ({ mirrors: [] as MirrorSummary[] })),
     ]);
+    const ctx = await this.context().catch(() => ({ role: null, host: null }));
     const failingMirrors = (mirrors?.mirrors || []).filter(m => m.state === 'failing');
     return {
       connected: Boolean(engine || inbox),
-      version: engine?.version || null,
-      protocol: engine?.protocol ?? null,
+      host: ctx?.host || null,
+      version: engine?.version || localEngine?.version || null,
+      protocol: engine?.protocol ?? localEngine?.protocol ?? null,
       role: engine?.role || null,
       repos: engine?.repos ?? 0,
+      localEngine,
       ci,
       waitingCount: inbox?.waiting?.length || 0,
       readyCount: inbox?.ready?.length || 0,
@@ -1196,5 +1200,470 @@ export class Neutrino {
   async backupNow() {
     const res = await this.call<{ output?: string } | null>('backup');
     return { backedUp: true as const, path: res?.output || '' };
+  }
+
+  /* ── extended code browser, compare, workstation, stacks, vault & CI APIs ── */
+  private localRepoId(repo: unknown): string {
+    const raw = String(repo ?? '').trim();
+    if (!raw || raw.length > 200 || raw.includes('\0') || raw.startsWith('-')) {
+      throw new Error('Give a valid workstation repository id.');
+    }
+    return raw;
+  }
+
+  private optionalDirPath(value: unknown): string {
+    if (value == null || String(value).trim() === '') return '';
+    return checkPath(value, 'directory path');
+  }
+
+  async tree({ repo = '', rev = '', path = '', scope = 'server' }: { repo?: string; rev?: string; path?: string; scope?: 'server' | 'local' } = {}) {
+    const cleanRev = rev ? checkRef(rev, 'revision') : null;
+    const cleanPath = this.optionalDirPath(path);
+    const id = scope === 'local' ? this.localRepoId(repo) : await this.repoId(repo);
+    const [listing, commits] = await Promise.all([
+      this.call<{ commit: string; path: string; entries: Array<{ name: string; path: string; kind: string; size?: number | null }> }>('tree', { repo: id, rev: cleanRev, path: cleanPath }, { scope }),
+      this.call<Array<{ name: string; sha: string; subject: string; time: number }>>('tree_commits', { repo: id, rev: cleanRev, path: cleanPath }, { scope }).catch(() => []),
+    ]);
+    const commitByName = new Map((Array.isArray(commits) ? commits : []).map(c => [c.name, { sha: c.sha, short: c.sha.slice(0, 7), subject: c.subject, date: toIso(c.time) }]));
+    return {
+      repo: id,
+      commit: listing?.commit || '',
+      path: listing?.path ?? cleanPath,
+      entries: (listing?.entries || []).map(e => ({ ...e, lastCommit: commitByName.get(e.name) || null })),
+    };
+  }
+
+  async blob({ repo = '', rev = '', path = '', scope = 'server' }: { repo?: string; rev?: string; path?: string; scope?: 'server' | 'local' } = {}) {
+    const cleanRev = rev ? checkRef(rev, 'revision') : null;
+    const cleanPath = checkPath(path, 'file path');
+    const id = scope === 'local' ? this.localRepoId(repo) : await this.repoId(repo);
+    return this.call<{ commit: string; path: string; size: number; binary: boolean; too_large: boolean; text?: string | null; lines: number }>('blob', { repo: id, rev: cleanRev, path: cleanPath }, { scope });
+  }
+
+  async compare({ repo = '', base = '', head = '' }: { repo?: string; base?: string; head?: string } = {}) {
+    const id = await this.repoId(repo);
+    const cleanBase = checkRef(base || 'main', 'base');
+    const cleanHead = checkRef(head || 'HEAD', 'head');
+    const files = await this.call<RawCommitFile[]>('compare', { repo: id, base: cleanBase, head: cleanHead });
+    return {
+      repo: id,
+      base: cleanBase,
+      head: cleanHead,
+      files: (Array.isArray(files) ? files : []).map(f => ({
+        path: f.path, oldPath: f.old_path || null, status: f.status, additions: f.additions ?? 0, deletions: f.deletions ?? 0, binary: Boolean(f.binary),
+      })),
+    };
+  }
+
+  async compareDiff({ repo = '', base = '', head = '', path = '', context = 3 }: { repo?: string; base?: string; head?: string; path?: string; context?: number } = {}) {
+    const id = await this.repoId(repo);
+    const cleanBase = checkRef(base || 'main', 'base');
+    const cleanHead = checkRef(head || 'HEAD', 'head');
+    const cleanPath = checkPath(path);
+    return formatFileDiff(await this.call<RawFileDiff>('compare_diff', { repo: id, base: cleanBase, head: cleanHead, path: cleanPath, context }));
+  }
+
+  async workStatus({ repo = '' }: { repo?: string } = {}) {
+    const id = this.localRepoId(repo);
+    return this.call('status', { repo: id }, { scope: 'local' });
+  }
+
+  async workDiff({ repo = '', path = '', area = 'unstaged', context = 3 }: { repo?: string; path?: string; area?: string; context?: number } = {}) {
+    const id = this.localRepoId(repo);
+    const cleanPath = checkPath(path);
+    const cleanArea = area === 'staged' ? 'staged' : 'unstaged';
+    return formatFileDiff(await this.call<RawFileDiff>('work_diff', { repo: id, path: cleanPath, area: cleanArea, context }, { scope: 'local' }));
+  }
+
+  async stage({ repo = '', paths = [] }: { repo?: string; paths?: string[] } = {}) {
+    const id = this.localRepoId(repo);
+    const clean = (Array.isArray(paths) ? paths : []).map(p => checkPath(p));
+    if (!clean.length) throw new Error('Choose at least one file to stage.');
+    return this.call('stage', { repo: id, paths: clean }, { scope: 'local' });
+  }
+
+  async unstage({ repo = '', paths = [] }: { repo?: string; paths?: string[] } = {}) {
+    const id = this.localRepoId(repo);
+    const clean = (Array.isArray(paths) ? paths : []).map(p => checkPath(p));
+    if (!clean.length) throw new Error('Choose at least one file to unstage.');
+    return this.call('unstage', { repo: id, paths: clean }, { scope: 'local' });
+  }
+
+  async discard({ repo = '', paths = [] }: { repo?: string; paths?: string[] } = {}) {
+    const id = this.localRepoId(repo);
+    const clean = (Array.isArray(paths) ? paths : []).map(p => checkPath(p));
+    if (!clean.length) throw new Error('Choose at least one file to discard.');
+    return this.call('discard', { repo: id, paths: clean }, { scope: 'local' });
+  }
+
+  async commitChanges({ repo = '', message = '', amend = false }: { repo?: string; message?: string; amend?: boolean } = {}) {
+    const id = this.localRepoId(repo);
+    const cleanMsg = words(message, 'commit message', 10000);
+    return this.call('commit_changes', { repo: id, message: cleanMsg, amend: Boolean(amend) }, { scope: 'local' });
+  }
+
+  async createBranch({ repo = '', name = '', start = '', checkout = true, scope = 'local' }: { repo?: string; name?: string; start?: string; checkout?: boolean; scope?: 'server' | 'local' } = {}) {
+    const cleanName = checkRef(name, 'branch name');
+    const cleanStart = start ? checkRef(start, 'start ref') : null;
+    const id = scope === 'local' ? this.localRepoId(repo) : await this.repoId(repo);
+    return this.call('create_branch', { repo: id, name: cleanName, start: cleanStart, checkout: Boolean(checkout) }, { scope });
+  }
+
+  async checkout({ repo = '', branch = '', scope = 'local' }: { repo?: string; branch?: string; scope?: 'server' | 'local' } = {}) {
+    const cleanBranch = checkRef(branch, 'branch');
+    const id = scope === 'local' ? this.localRepoId(repo) : await this.repoId(repo);
+    return this.call('checkout', { repo: id, branch: cleanBranch }, { scope });
+  }
+
+  async renameBranch({ repo = '', from = '', to = '', scope = 'local' }: { repo?: string; from?: string; to?: string; scope?: 'server' | 'local' } = {}) {
+    const cleanFrom = checkRef(from, 'branch');
+    const cleanTo = checkRef(to, 'new branch name');
+    const id = scope === 'local' ? this.localRepoId(repo) : await this.repoId(repo);
+    return this.call('rename_branch', { repo: id, from: cleanFrom, to: cleanTo }, { scope });
+  }
+
+  async deleteBranch({ repo = '', name = '', force = false, scope = 'local' }: { repo?: string; name?: string; force?: boolean; scope?: 'server' | 'local' } = {}) {
+    const cleanName = checkRef(name, 'branch');
+    const id = scope === 'local' ? this.localRepoId(repo) : await this.repoId(repo);
+    return this.call('delete_branch', { repo: id, name: cleanName, force: Boolean(force) }, { scope });
+  }
+
+  async remotes({ repo = '' }: { repo?: string } = {}) {
+    return this.call('remotes', { repo: this.localRepoId(repo) }, { scope: 'local' });
+  }
+
+  async fetch({ repo = '', remote = '' }: { repo?: string; remote?: string } = {}) {
+    return this.call('fetch', { repo: this.localRepoId(repo), remote: remote ? String(remote).trim() : null }, { scope: 'local', timeout: 120000 });
+  }
+
+  async push({ repo = '', remote = '', branch = '', setUpstream = false }: { repo?: string; remote?: string; branch?: string; setUpstream?: boolean } = {}) {
+    return this.call('push', {
+      repo: this.localRepoId(repo),
+      remote: remote ? String(remote).trim() : null,
+      branch: branch ? checkRef(branch, 'branch') : null,
+      set_upstream: Boolean(setUpstream),
+    }, { scope: 'local', timeout: 120000 });
+  }
+
+  async addRepo({ path = '' }: { path?: string } = {}) {
+    const cleanPath = String(path ?? '').trim();
+    if (!cleanPath || !isAbsolute(cleanPath)) throw new Error('Give an absolute folder path to track in Neutrino.');
+    return this.call('add_repo', { path: cleanPath }, { scope: 'local' });
+  }
+
+  async removeRepo({ repo = '' }: { repo?: string } = {}) {
+    return this.call('remove_repo', { repo: this.localRepoId(repo) }, { scope: 'local' });
+  }
+
+  async importHosted({ name = '', url = '', description = '', mirror = true }: { name?: string; url?: string; description?: string; mirror?: boolean } = {}) {
+    const cleanName = words(name, 'repository name', 100);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/.test(cleanName)) throw new Error('Use letters, numbers, dashes, dots or underscores for the repository name.');
+    const cleanUrl = words(url, 'source git URL', 1000);
+    const created = await this.call<RawCreatedHosted>('import_hosted', {
+      name: cleanName,
+      url: cleanUrl,
+      ...(description ? { description: String(description).trim().slice(0, 300) } : {}),
+      mirror: Boolean(mirror),
+    }, { timeout: 180000 });
+    this._repos = null;
+    return created;
+  }
+
+  async setMirror({ repo = '', url = null }: { repo?: string; url?: string | null } = {}) {
+    const id = await this.repoId(repo);
+    const cleanUrl = url != null && String(url).trim() ? String(url).trim().slice(0, 1000) : null;
+    return this.call<RawMirror[]>('set_mirror', { repo: id, url: cleanUrl });
+  }
+
+  async compact({ repo = '', aggressive = false, pruneNow = false }: { repo?: string; aggressive?: boolean; pruneNow?: boolean } = {}) {
+    const id = repo ? await this.repoId(repo) : null;
+    return this.call('compact', { repo: id, aggressive: Boolean(aggressive), prune_now: Boolean(pruneNow) }, { timeout: 180000 });
+  }
+
+  async deleteHosted({ repo = '' }: { repo?: string } = {}) {
+    const id = await this.repoId(repo);
+    const out = await this.call('delete_hosted', { repo: id });
+    this._repos = null;
+    return out;
+  }
+
+  async listDevices() {
+    return this.call('list_devices');
+  }
+
+  async revokeDevice({ id = '' }: { id?: string } = {}) {
+    return this.call('revoke_device', { id: words(id, 'device id', 120) });
+  }
+
+  async getCiSettings({ repo = '' }: { repo?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('get_ci_settings', { repo: id });
+  }
+
+  async setCiSettings({ repo = '', memoize = false }: { repo?: string; memoize?: boolean } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('set_ci_settings', { repo: id, memoize: Boolean(memoize) });
+  }
+
+  async listStacks({ repo = '' }: { repo?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('list_stacks', { repo: id });
+  }
+
+  async syncStack({ repo = '', pull }: { repo?: string; pull?: number | string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('sync_stack', { repo: id, pull: whole(pull, 'pull request number') });
+  }
+
+  async compareVersions({ repo = '', number: n, fromVersion, toVersion }: { repo?: string; number?: number | string; fromVersion?: number | string; toVersion?: number | string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('compare_versions', {
+      repo: id,
+      number: whole(n, 'pull request number'),
+      from_version: whole(fromVersion, 'source version'),
+      to_version: whole(toVersion, 'target version'),
+    });
+  }
+
+  async compareVersionDiff({ repo = '', number: n, fromVersion, toVersion, path = '', context = 3 }: { repo?: string; number?: number | string; fromVersion?: number | string; toVersion?: number | string; path?: string; context?: number } = {}) {
+    const id = await this.repoId(repo);
+    const diff = await this.call<RawFileDiff>('compare_version_diff', {
+      repo: id,
+      number: whole(n, 'pull request number'),
+      from_version: whole(fromVersion, 'source version'),
+      to_version: whole(toVersion, 'target version'),
+      path: checkPath(path),
+      context,
+    });
+    return formatFileDiff(diff);
+  }
+
+  async setSecret({ repo = '', environment = '', name = '', value = '' }: { repo?: string; environment?: string; name?: string; value?: string } = {}) {
+    const cleanName = words(name, 'secret name', 120);
+    const cleanVal = String(value ?? '');
+    if (!cleanVal) throw new Error('Enter a secret value first.');
+    const scope = { ...(repo ? { repo: await this.repoId(repo) } : {}), ...(environment ? { environment: String(environment).trim().slice(0, 120) } : {}) };
+    await this.call('set_secret', { scope, name: cleanName, value: cleanVal });
+    return { saved: true, name: cleanName, scope };
+  }
+
+  async deleteSecret({ repo = '', environment = '', name = '' }: { repo?: string; environment?: string; name?: string } = {}) {
+    const cleanName = words(name, 'secret name', 120);
+    const scope = { ...(repo ? { repo: await this.repoId(repo) } : {}), ...(environment ? { environment: String(environment).trim().slice(0, 120) } : {}) };
+    return this.call('delete_secret', { scope, name: cleanName });
+  }
+
+  async setVariable({ repo = '', environment = '', name = '', value = '' }: { repo?: string; environment?: string; name?: string; value?: unknown } = {}) {
+    const cleanName = words(name, 'variable name', 120);
+    const cleanVal = String(value ?? '');
+    const scope = { ...(repo ? { repo: await this.repoId(repo) } : {}), ...(environment ? { environment: String(environment).trim().slice(0, 120) } : {}) };
+    return this.call('set_variable', { scope, name: cleanName, value: cleanVal });
+  }
+
+  async deleteVariable({ repo = '', environment = '', name = '' }: { repo?: string; environment?: string; name?: string } = {}) {
+    const cleanName = words(name, 'variable name', 120);
+    const scope = { ...(repo ? { repo: await this.repoId(repo) } : {}), ...(environment ? { environment: String(environment).trim().slice(0, 120) } : {}) };
+    return this.call('delete_variable', { scope, name: cleanName });
+  }
+
+  async setEnvironment({ repo = '', name = '', requireApproval = false, branches = [] }: { repo?: string; name?: string; requireApproval?: boolean; branches?: unknown[] } = {}) {
+    const id = await this.repoId(repo);
+    const cleanName = words(name, 'environment name', 120);
+    return this.call('set_environment', {
+      environment: {
+        repo: id,
+        name: cleanName,
+        require_approval: Boolean(requireApproval),
+        branches: Array.isArray(branches) ? branches.map(b => String(b).trim()).filter(Boolean).slice(0, 30) : [],
+      },
+    });
+  }
+
+  async deleteEnvironment({ repo = '', name = '' }: { repo?: string; name?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('delete_environment', { repo: id, name: words(name, 'environment name', 120) });
+  }
+
+  async artifactData({ repo = '', run, path = '' }: { repo?: string; run?: number | string; path?: string } = {}) {
+    const id = await this.repoId(repo);
+    const num = whole(run, 'run id');
+    const cleanPath = checkPath(path, 'artifact path');
+    let offset = 0;
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let truncated = false;
+    for (let i = 0; i < 24; i++) {
+      const part = await this.call<{ path: string; offset: number; size: number; data: string; done: boolean }>('artifact_data', { repo: id, run: num, path: cleanPath, offset });
+      if (part?.data) {
+        const buf = Buffer.from(part.data, 'base64');
+        chunks.push(buf);
+        totalBytes += buf.length;
+        offset += buf.length;
+      }
+      if (!part || part.done || !part.data) break;
+      if (totalBytes >= 512 * 1024) { truncated = true; break; }
+    }
+    const raw = Buffer.concat(chunks);
+    const hasNull = raw.includes(0);
+    return {
+      repo: id,
+      run: num,
+      path: cleanPath,
+      size: totalBytes,
+      binary: hasNull,
+      truncated,
+      text: hasNull ? null : raw.toString('utf8'),
+    };
+  }
+
+  async attachFrozenJob({ repo = '', job }: { repo?: string; job?: number | string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('attach_frozen_job', { repo: id, job: whole(job, 'job id') });
+  }
+
+  async branchStacks({ repo = '' }: { repo?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('branch_stacks', { repo: id });
+  }
+
+  async hibernateBranchStack({ repo = '', branch = '' }: { repo?: string; branch?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('hibernate_branch_stack', { repo: id, branch: checkRef(branch, 'branch') }, { timeout: 120000 });
+  }
+
+  async thawBranchStack({ repo = '', branch = '' }: { repo?: string; branch?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('thaw_branch_stack', { repo: id, branch: checkRef(branch, 'branch') }, { timeout: 120000 });
+  }
+
+  async discardBranchStack({ repo = '', branch = '' }: { repo?: string; branch?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('discard_branch_stack', { repo: id, branch: checkRef(branch, 'branch') });
+  }
+
+  async provenance({ repo = '', rev = 'HEAD' }: { repo?: string; rev?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('provenance', { repo: id, rev: checkRef(rev || 'HEAD', 'revision') });
+  }
+
+  async verifyProvenance({ repo = '', rev = 'HEAD' }: { repo?: string; rev?: string } = {}) {
+    const id = await this.repoId(repo);
+    return this.call('verify_provenance', { repo: id, rev: checkRef(rev || 'HEAD', 'revision') });
+  }
+
+  async workCommits({ repo = '', branch = '', skip = 0, limit = 50, query = '' }: { repo?: string; branch?: string; skip?: number | string; limit?: number | string; query?: string } = {}) {
+    if (branch) checkRef(branch, 'branch');
+    const id = this.localRepoId(repo);
+    const page = await this.call<RawLogPage | null>('log', { repo: id, rev: branch || null, all: false, skip: Math.max(0, Math.floor(Number(skip)) || 0), limit: count(limit, 50, 100), query: query ? String(query).slice(0, 200) : null }, { scope: 'local' });
+    return {
+      repo: id,
+      more: Boolean(page?.has_more),
+      lanes: page?.lanes ?? 1,
+      commits: (page?.commits || []).map(c => ({
+        sha: c.sha,
+        short: String(c.sha || '').slice(0, 7),
+        author: c.author?.name || '',
+        email: c.author?.email || '',
+        date: toIso(c.time),
+        subject: c.subject,
+        parents: c.parents || [],
+        refs: (c.refs || []).map(r => (r.is_head ? `→ ${r.name}` : r.kind === 'tag' ? `# ${r.name}` : r.name)),
+      })),
+    };
+  }
+
+  async workOverview({ repo = '' }: { repo?: string } = {}) {
+    const id = this.localRepoId(repo);
+    const [list, overview, branches, workSt] = await Promise.all([
+      this.call<RawRepo[]>('list_repos', undefined, { scope: 'local' }).catch(() => [] as RawRepo[]),
+      this.call<RawOverview | null>('overview', { repo: id }, { scope: 'local' }).catch(() => null),
+      this.call<RawBranch[]>('branches', { repo: id }, { scope: 'local' }).catch(() => [] as RawBranch[]),
+      this.call<any>('status', { repo: id }, { scope: 'local' }).catch(() => null),
+    ]);
+    const meta: RawRepo = (Array.isArray(list) ? list : []).find(r => r.id === id) || { id, name: id, path: '' };
+    const branch = workSt?.head?.name || meta.head?.name || (Array.isArray(branches) ? branches.find(b => b.is_head)?.name : undefined) || 'main';
+    return {
+      id,
+      name: meta.name || id,
+      path: meta.path,
+      branch,
+      commit: overview?.commit || meta.head?.sha || null,
+      commits: overview?.commits ?? 0,
+      commitsCapped: Boolean(overview?.commits_capped),
+      contributors: overview?.contributors ?? 0,
+      files: overview?.files ?? 0,
+      languages: overview?.languages || [],
+      readme: overview?.readme || null,
+      license: overview?.license || null,
+      branches: (Array.isArray(branches) ? branches : []).slice(0, 60),
+      workStatus: workSt,
+    };
+  }
+
+  async callRead(action: string, params: Record<string, any> = {}): Promise<any> {
+    switch (action) {
+      case 'workOverview': return this.workOverview(params);
+      case 'workCommits': return this.workCommits(params);
+      case 'tree': return this.tree(params);
+      case 'blob': return this.blob(params);
+      case 'branches': return this.branches(params);
+      case 'compare': return this.compare(params);
+      case 'compareDiff': return this.compareDiff(params);
+      case 'workStatus': return this.workStatus(params);
+      case 'workDiff': return this.workDiff(params);
+      case 'remotes': return this.remotes(params);
+      case 'listBackups': return this.backups(params);
+      case 'listDevices': return this.listDevices();
+      case 'getCiSettings': return this.getCiSettings(params);
+      case 'listStacks': return this.listStacks(params);
+      case 'compareVersions': return this.compareVersions(params);
+      case 'compareVersionDiff': return this.compareVersionDiff(params);
+      case 'listArtifacts': return this.artifacts(params);
+      case 'artifactData': return this.artifactData(params);
+      case 'branchStacks': return this.branchStacks(params);
+      case 'provenance': return this.provenance(params);
+      case 'verifyProvenance': return this.verifyProvenance(params);
+      case 'rules': return this.rules(params);
+      case 'mirrors': return this.mirrors();
+      case 'prs': return this.prs(params);
+      default: throw new Error(`Unsupported Neutrino read action: ${action}`);
+    }
+  }
+
+  async callWrite(action: string, params: Record<string, any> = {}): Promise<any> {
+    switch (action) {
+      case 'stage': return this.stage(params);
+      case 'unstage': return this.unstage(params);
+      case 'discard': return this.discard(params);
+      case 'commitChanges': return this.commitChanges(params);
+      case 'createBranch': return this.createBranch(params);
+      case 'checkout': return this.checkout(params);
+      case 'renameBranch': return this.renameBranch(params);
+      case 'deleteBranch': return this.deleteBranch(params);
+      case 'fetch': return this.fetch(params);
+      case 'push': return this.push(params);
+      case 'addRepo': return this.addRepo(params);
+      case 'removeRepo': return this.removeRepo(params);
+      case 'importHosted': return this.importHosted(params);
+      case 'setMirror': return this.setMirror(params);
+      case 'compact': return this.compact(params);
+      case 'deleteHosted': return this.deleteHosted(params);
+      case 'revokeDevice': return this.revokeDevice(params);
+      case 'setCiSettings': return this.setCiSettings(params);
+      case 'syncStack': return this.syncStack(params);
+      case 'setRule': return this.setRule(params);
+      case 'deleteRule': return this.deleteRule(params);
+      case 'setSecret': return this.setSecret(params);
+      case 'deleteSecret': return this.deleteSecret(params);
+      case 'setVariable': return this.setVariable(params);
+      case 'deleteVariable': return this.deleteVariable(params);
+      case 'setEnvironment': return this.setEnvironment(params);
+      case 'deleteEnvironment': return this.deleteEnvironment(params);
+      case 'attachFrozenJob': return this.attachFrozenJob(params);
+      case 'hibernateBranchStack': return this.hibernateBranchStack(params);
+      case 'thawBranchStack': return this.thawBranchStack(params);
+      case 'discardBranchStack': return this.discardBranchStack(params);
+      default: throw new Error(`Unsupported Neutrino write action: ${action}`);
+    }
   }
 }

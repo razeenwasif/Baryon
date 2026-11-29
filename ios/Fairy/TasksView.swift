@@ -15,7 +15,7 @@ struct TasksView: View {
     private var toCheck: [SessionRow] { rows.filter { $0.toCheck && !marking.contains($0.id) } }
     private var finished: [SessionRow] { rows.filter { $0.state == "idle" && (!$0.toCheck || marking.contains($0.id)) } }
 
-    private enum Page: String, CaseIterable { case active = "Active", goals = "Goals", prs = "PRs", upNext = "Up next" }
+    private enum Page: String, CaseIterable { case active = "Active", todos = "Todos", notes = "Notes", goals = "Goals", prs = "PRs", upNext = "Up next" }
     @State private var page = Page.active
     private var scheduled: [Scheduled] { link.overview?.scheduled ?? [] }
 
@@ -34,6 +34,8 @@ struct TasksView: View {
                 if let overview = link.overview {
                     switch page {
                     case .active: active(overview)
+                    case .todos: VorssaintTodosSectionView()
+                    case .notes: VorssaintNotesSectionView()
                     case .goals: GoalsSectionView()
                     case .prs: NeutrinoSectionView()
                     case .upNext: upNext

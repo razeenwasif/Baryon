@@ -15,6 +15,7 @@ export interface SidePaneDefinition {
   wide?: (view: unknown) => boolean;
   leave?: () => void;
   reset?: () => void;
+  hiddenInRail?: boolean;
 }
 
 export interface SidePaneState {
@@ -24,10 +25,18 @@ export interface SidePaneState {
   layout: PaneGroup | null;
 }
 
+export interface RailActionDefinition {
+  id: string;
+  title: string;
+  active: () => boolean;
+  onClick: () => void;
+}
+
 export interface SetupSidePaneOptions {
   root: HTMLElement;
   rail: HTMLElement;
   panes: SidePaneDefinition[];
+  railActions?: RailActionDefinition[];
   onChange: (state: SidePaneState) => void;
   currentSession?: () => string;
 }
@@ -41,10 +50,13 @@ export interface OpenProactiveOptions {
 export interface SidePaneController {
   restore: (savedState?: Partial<SidePaneState>) => void;
   refresh: () => void;
+  syncRail: () => void;
   current: () => string;
+  snapshot: () => SidePaneState;
   isOpen: (id: string) => boolean;
   redraw: () => void;
   close: () => void;
+  collapseQuietly: () => void;
   toggle: (fallbackId?: string) => void;
   show: (tab: string, next?: unknown) => void;
   getUserActionRevision: (sessionId?: string) => number;
@@ -66,7 +78,7 @@ interface CellEntry {
 // From the rail: a click shows that pane in place of the one you're in, ⌘-click opens it beside, ⇧⌘-click below, and a
 // right-click offers the same; clicking an open pane's icon closes it. Drag the line between two panes to resize them;
 // double-click it to turn them from side by side to stacked, or back.
-export function setupSidePane({ root, rail, panes, onChange, currentSession = () => '' }: SetupSidePaneOptions): SidePaneController {
+export function setupSidePane({ root, rail, panes, railActions = [], onChange, currentSession = () => '' }: SetupSidePaneOptions): SidePaneController {
   root.innerHTML = '<div class="pane-layout"></div>';
   const host = root.querySelector('.pane-layout') as HTMLElement;
   // Each pane keeps its own open item, such as a page in Pages or a citation in Sources.
@@ -153,15 +165,9 @@ export function setupSidePane({ root, rail, panes, onChange, currentSession = ()
     }
   }
 
-  // Draws the panel. rendered: the panes to draw again; all of them unless said.
-  function draw(rendered: string[] | null = null): void {
+  function renderRail(): void {
     const showing = ids();
-    document.documentElement.classList.toggle('pane-open', open);
-    document.documentElement.classList.toggle('pane-wide', open && (sideBySide(layout) || showing.some(id => Boolean(byId(id)?.wide?.(views[id] ?? null)))));
-    root.hidden = !open;
-    root.classList.toggle('pane-single', showing.length === 1);
-    root.classList.toggle('pane-multi', showing.length > 1);
-    rail.replaceChildren(...panes.map(entry => {
+    const paneButtons = panes.filter(entry => !entry.hiddenInRail).map(entry => {
       const tab = document.createElement('button'), selected = showing.includes(entry.id);
       tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.dataset.pane = entry.id; tab.setAttribute('aria-label', entry.title); tab.setAttribute('aria-selected', String(selected));
       tab.title = selected ? `Close ${entry.title}` : `${entry.title} · ⌘-click to open beside, ⇧⌘-click below`;
@@ -174,7 +180,41 @@ export function setupSidePane({ root, rail, panes, onChange, currentSession = ()
       };
       tab.oncontextmenu = event => { event.preventDefault(); openMenu(entry, tab, selected); };
       return tab;
-    }));
+    });
+    const extra: HTMLElement[] = [];
+    if (railActions.length) {
+      const sep = document.createElement('span');
+      sep.className = 'pane-rail-sep';
+      sep.setAttribute('role', 'separator');
+      sep.setAttribute('aria-orientation', 'horizontal');
+      extra.push(sep);
+      for (const action of railActions) {
+        const button = document.createElement('button');
+        const active = action.active();
+        button.type = 'button';
+        button.dataset.railPage = action.id;
+        button.setAttribute('aria-label', action.title);
+        button.setAttribute('aria-selected', String(active));
+        button.title = active ? `Close ${action.title}` : `Open ${action.title}`;
+        button.onclick = () => {
+          closeMenu();
+          action.onClick();
+        };
+        extra.push(button);
+      }
+    }
+    rail.replaceChildren(...paneButtons, ...extra);
+  }
+
+  // Draws the panel. rendered: the panes to draw again; all of them unless said.
+  function draw(rendered: string[] | null = null): void {
+    const showing = ids();
+    document.documentElement.classList.toggle('pane-open', open);
+    document.documentElement.classList.toggle('pane-wide', open && (sideBySide(layout) || showing.some(id => Boolean(byId(id)?.wide?.(views[id] ?? null)))));
+    root.hidden = !open;
+    root.classList.toggle('pane-single', showing.length === 1);
+    root.classList.toggle('pane-multi', showing.length > 1);
+    renderRail();
     // Panes that left: told they're out of sight (the browser's page sits on top of the window), their boxes let go.
     for (const [id, entry] of cells) {
       if (showing.includes(id)) continue;
@@ -245,7 +285,9 @@ export function setupSidePane({ root, rail, panes, onChange, currentSession = ()
     },
     // Draws the panes again that follow what happens in the chat (not the wide ones: a page or a browser).
     refresh() { if (open) draw(ids().filter(id => !byId(id)?.wide?.(views[id] ?? null))); },
+    syncRail() { renderRail(); },
     current: () => (open ? focusedId() : ''),
+    snapshot: () => saved(),
     isOpen: id => ids().includes(id),
     redraw: () => draw(null),
     close() {
@@ -254,6 +296,13 @@ export function setupSidePane({ root, rail, panes, onChange, currentSession = ()
       layout = null;
       open = false;
       changed([]);
+    },
+    collapseQuietly() {
+      if (!open) return;
+      for (const id of ids()) byId(id)?.reset?.();
+      layout = null;
+      open = false;
+      draw([]);
     },
     toggle(fallbackId = panes[0].id) {
       guard.recordUserAction(currentSession());

@@ -34,6 +34,8 @@ export interface GitStatus {
   origin: boolean;
   upstream: boolean;
   truncated?: boolean;
+  added?: number;
+  removed?: number;
   files: GitStatusFile[];
 }
 
