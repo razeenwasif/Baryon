@@ -186,6 +186,11 @@ export interface PhoneLinkOptions {
     list: () => Promise<unknown> | unknown;
     get: (id: string) => Promise<unknown> | unknown;
   } | null;
+  vorssaintSync?: {
+    snapshot: () => Promise<unknown> | unknown;
+    todoAction: (input: Record<string, unknown>) => Promise<unknown> | unknown;
+    noteAction: (input: Record<string, unknown>) => Promise<unknown> | unknown;
+  } | null;
   answer: (id: string, decision: 'allow' | 'deny') => unknown;
   onChange?: () => void;
   onEvent?: (event: PhoneEvent | { type: 'work-started'; device: string }) => void;
@@ -294,6 +299,7 @@ export class PhoneLink {
   neutrino: PhoneLinkOptions['neutrino'];
   analytics: PhoneLinkOptions['analytics'];
   boards: PhoneLinkOptions['boards'];
+  vorssaintSync: PhoneLinkOptions['vorssaintSync'];
   answer: (id: string, decision: 'allow' | 'deny') => unknown;
   onChange: () => void;
   onEvent: (event: PhoneEvent | { type: 'work-started'; device: string }) => void;
@@ -320,7 +326,7 @@ export class PhoneLink {
   timer?: ReturnType<typeof setInterval>;
   ticker?: ReturnType<typeof setInterval> | null;
 
-  constructor({ path, overview, chat, chats = () => [], send = null, stopTurn = null, voicePart = null, pages = null, pageFile = null, memory = null, about = null, assist = null, listening = null, thread = null, taskDone = null, promiseDone = null, chatDelete = null, startWork = null, attach = null, week = null, face = null, notebooks = null, runs = null, a2uiData = null, a2uiAction = null, usage = null, models = null, briefRun = null, goals = null, research = null, neutrino = null, analytics = null, boards = null, answer, onChange = () => {}, onEvent = () => {}, address = tailscaleAddress, name = tailscaleName, certificate = makeCertificate, accepts = isTailscale, reach = reachable, seal = (text: string) => text, unseal = (text: string) => text, port = LINK_PORT, now = Date.now, every = 30000 }: PhoneLinkOptions) {
+  constructor({ path, overview, chat, chats = () => [], send = null, stopTurn = null, voicePart = null, pages = null, pageFile = null, memory = null, about = null, assist = null, listening = null, thread = null, taskDone = null, promiseDone = null, chatDelete = null, startWork = null, attach = null, week = null, face = null, notebooks = null, runs = null, a2uiData = null, a2uiAction = null, usage = null, models = null, briefRun = null, goals = null, research = null, neutrino = null, analytics = null, boards = null, vorssaintSync = null, answer, onChange = () => {}, onEvent = () => {}, address = tailscaleAddress, name = tailscaleName, certificate = makeCertificate, accepts = isTailscale, reach = reachable, seal = (text: string) => text, unseal = (text: string) => text, port = LINK_PORT, now = Date.now, every = 30000 }: PhoneLinkOptions) {
     this.path = path;
     this.overview = overview;
     this.chat = chat;
@@ -354,6 +360,7 @@ export class PhoneLink {
     this.neutrino = neutrino;
     this.analytics = analytics;
     this.boards = boards;
+    this.vorssaintSync = vorssaintSync;
     this.answer = answer;
     this.onChange = onChange;
     this.onEvent = onEvent;
@@ -599,7 +606,7 @@ export class PhoneLink {
         device.lastSeen = new Date(this.now()).toISOString();
         return await this.notebooks.handle(request, response, { device, pathname, searchParams, link: this });
       }
-      if (!['/v1/overview', '/v1/chats', '/v1/chat', '/v1/events', '/v1/answer', '/v1/leave', '/v1/send', '/v1/stop', '/v1/voice', '/v1/pages', '/v1/page-file', '/v1/memory', '/v1/about', '/v1/assist', '/v1/listening', '/v1/push', '/v1/thread', '/v1/task-done', '/v1/promise-done', '/v1/chat-delete', '/v1/work', '/v1/attach', '/v1/week', '/v1/runs', '/v1/runs-list', '/v1/a2ui-data', '/v1/a2ui-action', '/v1/usage', '/v1/models', '/v1/brief-run', '/v1/goals', '/v1/goal', '/v1/goal-action', '/v1/research', '/v1/research-detail', '/v1/neutrino', '/v1/neutrino-pr', '/v1/neutrino-action', '/v1/analytics', '/v1/analytics-run', '/v1/boards', '/v1/board'].includes(pathname)) return this.send(response, 404, { error: 'Not found.' });
+      if (!['/v1/overview', '/v1/chats', '/v1/chat', '/v1/events', '/v1/answer', '/v1/leave', '/v1/send', '/v1/stop', '/v1/voice', '/v1/pages', '/v1/page-file', '/v1/memory', '/v1/about', '/v1/assist', '/v1/listening', '/v1/push', '/v1/thread', '/v1/task-done', '/v1/promise-done', '/v1/chat-delete', '/v1/work', '/v1/attach', '/v1/week', '/v1/runs', '/v1/runs-list', '/v1/a2ui-data', '/v1/a2ui-action', '/v1/usage', '/v1/models', '/v1/brief-run', '/v1/goals', '/v1/goal', '/v1/goal-action', '/v1/research', '/v1/research-detail', '/v1/neutrino', '/v1/neutrino-pr', '/v1/neutrino-action', '/v1/analytics', '/v1/analytics-run', '/v1/boards', '/v1/board', '/v1/vorssaint-sync', '/v1/vorssaint-todo', '/v1/vorssaint-note'].includes(pathname)) return this.send(response, 404, { error: 'Not found.' });
       const device = this.device(request);
       if (!device) return this.send(response, 401, { error: 'This phone isn’t paired.' });
       if (device.kind === 'mac' && !MAC_ROUTES.has(pathname)) return this.send(response, 403, { error: 'A Mac paired as a face can’t use that.' });
@@ -798,6 +805,19 @@ export class PhoneLink {
         const id = String(searchParams.get('id') || '').trim();
         if (!/^[a-zA-Z0-9_-]{3,80}$/.test(id)) throw failure(400, 'Say which board.');
         return this.send(response, 200, await this.boards.get(id));
+      }
+      if (request.method === 'GET' && pathname === '/v1/vorssaint-sync' && this.vorssaintSync) {
+        return this.send(response, 200, await this.vorssaintSync.snapshot());
+      }
+      if (request.method === 'POST' && pathname === '/v1/vorssaint-todo' && this.vorssaintSync) {
+        const payload = await this.body(request, MAX_MESSAGE_BODY);
+        if (typeof payload.action !== 'string' || !['add', 'toggle', 'update', 'delete'].includes(payload.action)) throw failure(400, 'Unknown todo action.');
+        return this.send(response, 200, await this.vorssaintSync.todoAction(payload));
+      }
+      if (request.method === 'POST' && pathname === '/v1/vorssaint-note' && this.vorssaintSync) {
+        const payload = await this.body(request, 256 * 1024);
+        if (typeof payload.action !== 'string' || !['save', 'delete'].includes(payload.action)) throw failure(400, 'Unknown note action.');
+        return this.send(response, 200, await this.vorssaintSync.noteAction(payload));
       }
       if (request.method === 'POST' && pathname === '/v1/leave') { await this.forget(device.id); return this.send(response, 200, { ok: true }); }
       return this.send(response, 405, { error: 'Not allowed.' });

@@ -78,6 +78,11 @@ test('PhoneLink new routes require phone auth and Face ID approveKey on gated ac
       list: async () => ({ items: [{ id: 'brd-1', name: 'Architecture', elementCount: 3 }] }),
       get: async (id: string) => ({ meta: { id, name: 'Architecture' }, background: 'dots', elements: [] }),
     },
+    vorssaintSync: {
+      snapshot: async () => ({ todos: [{ id: 1, title: 'Sync notes' }], notes: [{ id: 'n1', name: 'Scratch', text: 'hi', updatedAt: '2026-11-28T00:00:00Z', updatedMs: 1 }], updatedAt: '2026-11-28T00:00:00Z' }),
+      todoAction: async (payload: any) => ({ todo: { id: 2, title: payload.title || 'Toggled' }, todos: [] }),
+      noteAction: async (payload: any) => ({ note: { id: 'n1', name: payload.name || 'Scratch', text: payload.text || '' }, notes: [] }),
+    },
   } as any);
   await link.start();
   await link.setEnabled(true);
@@ -117,6 +122,12 @@ test('PhoneLink new routes require phone auth and Face ID approveKey on gated ac
   assert.equal((await call(link, '/v1/analytics-run?id=run-1', { key: readKey })).json().status, 'completed');
   assert.equal((await call(link, '/v1/boards', { key: readKey })).json().items[0].id, 'brd-1');
   assert.equal((await call(link, '/v1/board?id=brd-1', { key: readKey })).json().meta.name, 'Architecture');
+
+  assert.equal((await call(link, '/v1/vorssaint-sync', { key: readKey })).json().todos[0].title, 'Sync notes');
+  assert.equal((await call(link, '/v1/vorssaint-todo', { method: 'POST', key: readKey, body: { action: 'bad' } })).status, 400);
+  assert.equal((await call(link, '/v1/vorssaint-todo', { method: 'POST', key: readKey, body: { action: 'add', title: 'Check phone' } })).json().todo.title, 'Check phone');
+  assert.equal((await call(link, '/v1/vorssaint-note', { method: 'POST', key: readKey, body: { action: 'bad' } })).status, 400);
+  assert.equal((await call(link, '/v1/vorssaint-note', { method: 'POST', key: readKey, body: { action: 'save', name: 'Quick', text: 'Updated from phone' } })).json().note.name, 'Quick');
 
   await link.stop();
   await rm(dir, { recursive: true, force: true });

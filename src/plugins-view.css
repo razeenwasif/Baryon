@@ -346,3 +346,27 @@ html:not(.floating){
 #plugins-view .pv-check-left{display:flex;align-items:center;gap:10px;min-width:0}
 #plugins-view .pv-check-left input{accent-color:var(--pv-accent);width:15px;height:15px}
 
+#plugins-view .pv-installer-card{
+  display:flex;flex-direction:column;gap:10px;
+  padding:14px;border-radius:12px;
+  background:#0c0c10;border:0;
+}
+#plugins-view .pv-installer-head{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+#plugins-view .pv-installer-head strong{font-size:13.5px;font-weight:600;color:#fff}
+#plugins-view .pv-installer-meta{font-size:12px;line-height:1.45;color:var(--pv-muted);overflow-wrap:anywhere}
+#plugins-view .pv-installer-fields{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+}
+@media (max-width:520px){
+  #plugins-view .pv-installer-fields{grid-template-columns:1fr}
+}
+#plugins-view .pv-install-log{
+  margin:0;padding:10px 11px;border-radius:9px;
+  background:#050507;color:#cbd5e1;
+  font-family:"Martian Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:11px;line-height:1.45;
+  white-space:pre-wrap;word-break:break-word;max-height:150px;overflow-y:auto;
+}
+

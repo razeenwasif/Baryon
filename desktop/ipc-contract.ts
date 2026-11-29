@@ -374,6 +374,16 @@ export interface BaryonPreloadApi {
   neutrinoMirrorNow: (repo: string) => Promise<any>;
   neutrinoCreateRepo: (args: any) => Promise<any>;
   neutrinoBackup: () => Promise<any>;
+  neutrinoRead: (action: string, params?: any) => Promise<any>;
+  neutrinoWrite: (action: string, params?: any) => Promise<any>;
+  gravitonHosts: () => Promise<any>;
+  gravitonRead: (host: string, action: string, params?: any) => Promise<any>;
+  gravitonWrite: (host: string, action: string, params?: any) => Promise<any>;
+  gravitonCompose: (host: string, action: string, params?: any) => Promise<any>;
+  stratusRead: (action: string, params?: any) => Promise<any>;
+  stratusWrite: (action: string, params?: any) => Promise<any>;
+  nexusRead: (action: string, params?: any) => Promise<any>;
+  nexusWrite: (action: string, params?: any) => Promise<any>;
   gitPush: () => Promise<any>;
   gitOpenPr: () => Promise<any>;
   gitWalkthrough: () => Promise<any>;
@@ -413,6 +423,9 @@ export interface BaryonPreloadApi {
   sessionNewWork: (folder: string) => Promise<any>;
   sessionToWork: (id: string, folder?: string | null) => Promise<any>;
   miniBrowseDir: (options?: any) => Promise<any>;
+  workCreateProject: (options?: any) => Promise<any>;
+  workCloneRepo: (options?: any) => Promise<any>;
+  workPickNativeFolder: (options?: any) => Promise<string | null>;
   scratchState: () => Promise<any>;
   scratchTrim: () => Promise<any>;
   scratchReveal: () => Promise<any>;
@@ -549,10 +562,21 @@ export interface BaryonPreloadApi {
   offPeakSet: (patch: any) => Promise<any>;
   offPeakRun: (id: string) => Promise<any>;
   claudeImport: () => Promise<any>;
+  antigravityImport: () => Promise<any>;
+  codexImport: () => Promise<any>;
   connectorsState: () => Promise<any>;
   connectorAdd: (value: any) => Promise<any>;
   connectorRemove: (id: string) => Promise<any>;
   connectorTest: (id: string) => Promise<any>;
+  mcpAppCheck: (options: { pluginId: string; tap?: string; githubRepo?: string }) => Promise<any>;
+  mcpAppInstall: (options: {
+    pluginId: string;
+    mode?: 'install' | 'update';
+    source?: 'auto' | 'bundled' | 'brew' | 'github-release';
+    tap?: string;
+    githubRepo?: string;
+    autoConnect?: boolean;
+  }) => Promise<any>;
   onPalette: (callback: () => void) => Unsubscribe;
   onRemoteLink: (callback: (value: any) => void) => Unsubscribe;
   onSessionShow: (callback: (value: any) => void) => Unsubscribe;

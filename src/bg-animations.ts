@@ -1,7 +1,7 @@
 // Global background animation toggle state, persisted per window in localStorage.
 // When toggled off, animated backdrops across all modes stop rendering and settle cleanly to pure #08080a black.
 
-export const BG_ANIM_KEY = 'fairy.bgAnimOff';
+export const BG_ANIM_KEY = 'fairy.bgAnimOff.v2';
 
 export const BG_ANIM_MODES = Object.freeze([
   'home',
@@ -35,10 +35,10 @@ export function activeBgMode(classList?: { contains?: (token: string) => boolean
 }
 
 export function loadBgAnimOff(storage: Pick<Storage, 'getItem'> | null | undefined = globalThis.localStorage): boolean {
-  if (!storage || typeof storage.getItem !== 'function') return false;
+  if (!storage || typeof storage.getItem !== 'function') return true;
   try {
     const rawText = storage.getItem(BG_ANIM_KEY);
-    if (!rawText) return false;
+    if (!rawText) return true;
     const raw: unknown = JSON.parse(rawText);
     if (raw === true) return true;
     if (raw === false) return false;
@@ -47,9 +47,9 @@ export function loadBgAnimOff(storage: Pick<Storage, 'getItem'> | null | undefin
       return BG_ANIM_MODES.some(mode => record[mode] === true);
     }
   } catch {
-    // Corrupt storage falls back cleanly to all animations on.
+    // Corrupt or unset storage defaults cleanly to all animations off.
   }
-  return false;
+  return true;
 }
 
 export function saveBgAnimOff(off: unknown, storage: Pick<Storage, 'setItem'> | null | undefined = globalThis.localStorage): void {

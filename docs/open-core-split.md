@@ -2,7 +2,7 @@
 
 Baryon uses an **Open Core** model maintained from this repository:
 
-- **Baryon Open Core (`Apache-2.0`)**: The AI desktop companion, chat & per-session work agents, multi-provider routing (`Claude`, `Gemini`, `ChatGPT / Codex`, `DeepSeek`), Multi-Agent `/swarm`, Auto-by-Task Orchestrator, Goals, Watchers, Experiments (`Runs`), Miro-style `Boards`, Pages, Memory, Plugins/Connectors, Token Usage Analytics, Two-Mac `Face Link`, iOS companion, Remote Compute (`Nexus` / `Neutrino`), and `Vorssaint` Mac Utilities.
+- **Baryon Open Core (`Apache-2.0`)**: The AI desktop companion, chat & per-session work agents, multi-provider routing (`Claude`, `Gemini`, `ChatGPT / Codex`, `DeepSeek`), Multi-Agent `/swarm` & `/round` critic rounds, Session Overview card, Auto-by-Task Orchestrator, Goals, Watchers, Experiments (`Runs`), Miro-style `Boards`, Pages, Memory, Plugins/Connectors, Token Usage Analytics, Two-Mac `Face Link`, iOS companion (incl. Vorssaint Notes & Tasks sync), full in-app **Neutrino** & **Graviton** workspaces (`Nexus` / `Neutrino` / `Graviton`), and `Vorssaint` Mac Utilities.
 - **Baryon Pro (Proprietary / Excluded from Core)**:
   1. **Research Workbench & Paper Reproduction** (`desktop/research/`, `desktop/reproduce/`, `desktop/research-brief.mjs`, `native/research/`, `src/research-*`)
   2. **Analytics, AutoML & Record Linkage** (`desktop/analytics/`, `native/analytics/`, `src/analytics/`, `src/analytics-*`)

@@ -17,7 +17,10 @@ html.wallpaper:not(.floating){
   /* Transition dots smoothly away when leaving home screens or opening Research/Diffusion/Analytics. */
   &:is(.wallpaper-dots-off,.wallpaper-quiet,.research-open,.diffusion-open,.analytics-open) #wallpaper>.wp-dots{opacity:0}
   &.plugins-open #wallpaper>.wp-dots{opacity:0}
-  &.neutrino-open #wallpaper>.wp-dots{opacity:0}
+  &.neutrino-open #wallpaper>.wp-dots,
+  &.graviton-open #wallpaper>.wp-dots,
+  &.stratus-open #wallpaper>.wp-dots,
+  &.nexus-open #wallpaper>.wp-dots{opacity:0}
   .wp-image{inset:-7%;background:var(--wp-image) center/cover no-repeat}
   .wp-base{animation:wp-drift 52s ease-in-out infinite alternate}
   .wp-flow{opacity:.38;transform-origin:var(--wp-flow-at);animation:wp-flow 24s ease-in-out infinite alternate;transition:opacity .75s cubic-bezier(.22,1,.36,1)}
@@ -130,4 +133,14 @@ html.notebook-open:not(.floating){
 html.bg-anim-off:not(.floating){
   #app,&.home #app,&.notebook-open #app{--w-ground:#030304;background:#030304}
   #wallpaper,#notebook-sky{opacity:0;background:#030304}
+}
+
+/* Global animations-off override: keep compositor and GPU idle across all views. */
+html.bg-anim-off #wallpaper > *,
+html.bg-anim-off #chat-header-dot,
+html.bg-anim-off .dot-loader,
+html.bg-anim-off .sw-state,
+html.bg-anim-off .so-dots.is-running i,
+html.bg-anim-off .work-live-dot {
+  animation: none !important;
 }

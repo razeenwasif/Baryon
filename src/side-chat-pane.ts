@@ -105,6 +105,7 @@ export interface SideChatPaneOptions {
   activeSession?: () => string;
   renderText?: (el: HTMLElement, text: string) => void;
   onAddToChat?: (payload: SideChatAddPayload) => void;
+  onChange?: () => void;
   onError?: (message: string) => void;
 }
 
@@ -122,7 +123,7 @@ export interface SideChatPaneController {
 /**
  * Side-panel controller for disposable Side Chats with one-click "Add to chat" into the main composer.
  */
-export function sideChatPane({ api, activeSession, renderText, onAddToChat, onError }: SideChatPaneOptions = {}): SideChatPaneController {
+export function sideChatPane({ api, activeSession, renderText, onAddToChat, onChange, onError }: SideChatPaneOptions = {}): SideChatPaneController {
   const store = createSideChatStore();
   let pendingQuote = '';
   let ctxRef: SideChatContext | undefined;
@@ -207,6 +208,7 @@ export function sideChatPane({ api, activeSession, renderText, onAddToChat, onEr
       clearBtn.onclick = () => {
         store.clear(sid);
         pendingQuote = '';
+        onChange?.();
         render(body, context);
       };
       headBtns.append(addAllBtn, clearBtn);
@@ -281,6 +283,7 @@ export function sideChatPane({ api, activeSession, renderText, onAddToChat, onEr
         store.append(sid, { question, answer, quote: usedQuote });
         pendingQuote = '';
         input.value = '';
+        onChange?.();
       } catch (err) {
         onError?.(err instanceof Error ? err.message : String(err));
       } finally {
@@ -316,6 +319,7 @@ export function sideChatPane({ api, activeSession, renderText, onAddToChat, onEr
     seedTurn({ question, answer, quote = '' }) {
       const sid = activeSession?.() || '';
       store.append(sid, { question, answer, quote });
+      onChange?.();
       ctxRef?.redraw?.();
     },
     refresh() {

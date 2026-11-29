@@ -114,6 +114,60 @@ test('sidePane close() and toggle(fallbackId) manage open/closed transitions cle
   }
 });
 
+test('sidePane snapshot() + collapseQuietly() preserves persisted state and restore() brings it back', () => {
+  const prevDoc = globalThis.document;
+  (globalThis as any).document = {
+    documentElement: makeEl('html'),
+    createElement: (tag: string) => makeEl(tag),
+  };
+  try {
+    const changes: any[] = [];
+    const left: string[] = [];
+    const root = makeEl('aside');
+    const rail = makeEl('nav');
+    const ctrl = setupSidePane({
+      root,
+      rail,
+      panes: [
+        { id: 'changes', title: 'Changes', render: () => {}, leave: () => left.push('changes') },
+        { id: 'terminal', title: 'Terminal', render: () => {}, leave: () => left.push('terminal') },
+      ],
+      onChange: state => changes.push(state),
+    });
+
+    ctrl.restore({
+      open: true,
+      tab: 'terminal',
+      layout: { dir: 'row', sizes: [0.5, 0.5], items: [{ tab: 'changes' }, { tab: 'terminal' }] },
+    });
+    const snap = ctrl.snapshot();
+    assert.equal(snap.open, true);
+    assert.equal(snap.tab, 'terminal');
+    assert.equal(ctrl.isOpen('changes'), true);
+    assert.equal(ctrl.isOpen('terminal'), true);
+
+    const changeCountBeforeCollapse = changes.length;
+    ctrl.collapseQuietly();
+
+    assert.equal(changes.length, changeCountBeforeCollapse);
+    assert.equal(ctrl.current(), '');
+    assert.equal(ctrl.isOpen('changes'), false);
+    assert.equal(ctrl.isOpen('terminal'), false);
+    assert.equal(root.hidden, true);
+    assert.equal((globalThis.document as any).documentElement.classList.contains('pane-open'), false);
+    assert.deepEqual(left.sort(), ['changes', 'terminal']);
+
+    ctrl.restore(snap);
+    assert.equal(root.hidden, false);
+    assert.equal((globalThis.document as any).documentElement.classList.contains('pane-open'), true);
+    assert.equal(ctrl.current(), 'terminal');
+    assert.equal(ctrl.isOpen('changes'), true);
+    assert.equal(ctrl.isOpen('terminal'), true);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
 test('imported Antigravity chat pane keeps Fairy blue accents and open-chat header/footer wiring', () => {
   const appJs = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
   const workspaceCss = readFileSync(new URL('../src/workspace.css', import.meta.url), 'utf8');

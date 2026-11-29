@@ -144,6 +144,34 @@ interface GoogleCheckResult {
   name?: string;
 }
 
+interface McpAppCheckState {
+  pluginId: string;
+  installed?: boolean;
+  binaryPath?: string;
+  target?: string;
+  version?: string;
+  healthy?: boolean;
+  toolCount?: number;
+  tools?: string[];
+  brewAvailable?: boolean;
+  missingDeps?: string[];
+  configuredTap?: string;
+  configuredRepo?: string;
+  installedRelease?: string;
+  latestRelease?: { tagName: string; htmlUrl?: string } | null;
+  updateAvailable?: boolean;
+  supportsBundled?: boolean;
+  detail?: string;
+}
+
+interface McpAppInstallResponse {
+  ok?: boolean;
+  method?: string;
+  log?: string[];
+  status?: McpAppCheckState;
+  connected?: boolean;
+}
+
 function isPluginEntry(item: PluginDrawerItem): item is PluginEntry {
   return item.kind !== 'custom-mcp' && item.kind !== 'google-account' && item.kind !== 'quick-connect-sso';
 }
@@ -183,6 +211,12 @@ const ICONS: Record<string, string> = {
   linear: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#5E6AD2" fill-opacity=".22" stroke="#8F9BFF" stroke-width="1.6"/><path d="M5.5 13.8 10.2 18.5M4.6 10.6 13.4 19.4M6.8 7.3 16.7 17.2" stroke="#8F9BFF" stroke-width="1.6" stroke-linecap="round"/></svg>`,
   notion: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="#ECEEF4" fill-opacity=".92"/><path d="M8.5 16.5V8l6.8 8.5V8" stroke="#111216" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   github: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#ECEEF4" fill-opacity=".12" stroke="#ECEEF4" stroke-width="1.5"/><path d="M9.5 17.8v-2.1c-2.6.6-3.1-1.1-3.1-1.1-.4-1-1-1.3-1-1.3-.8-.5.1-.5.1-.5.9.1 1.4.9 1.4.9.8 1.3 2.1 1 2.6.7.1-.6.3-1 .6-1.2-2.1-.2-4.3-1-4.3-4.6 0-1 .4-1.9 1-2.5-.1-.2-.4-1.2.1-2.5 0 0 .8-.3 2.6 1a9 9 0 0 1 4.8 0c1.8-1.3 2.6-1 2.6-1 .5 1.3.2 2.3.1 2.5.6.6 1 1.5 1 2.5 0 3.6-2.2 4.4-4.3 4.6.3.3.6.9.6 1.8v2.7" stroke="#ECEEF4" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  graviton: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5" fill="#7A89FF" fill-opacity=".16" stroke="#7A89FF" stroke-width="1.5"/><circle cx="12" cy="12" r="5" stroke="#4BC3F7" stroke-width="1.6"/><circle cx="12" cy="12" r="1.9" fill="#ECEEF4"/></svg>`,
+  neutrino: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#34D399" fill-opacity=".14" stroke="#7A89FF" stroke-width="1.5"/><circle cx="12" cy="12" r="4.8" stroke="#34D399" stroke-width="1.3" stroke-dasharray="2.5 2"/><circle cx="12" cy="12" r="1.8" fill="#4BC3F7"/></svg>`,
+  stratus: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.8 17.5h10.8a3.2 3.2 0 0 0 .5-6.3 5.2 5.2 0 0 0-9.9-1.3 3.9 3.9 0 0 0-1.4 7.6Z" fill="#7B8CFF" fill-opacity=".18" stroke="#9FB2FF" stroke-width="1.6" stroke-linejoin="round"/></svg>`,
+  nexus: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="5.5" r="2.2" fill="#F59E0B"/><circle cx="5.5" cy="17.5" r="2.2" fill="#818CF8"/><circle cx="18.5" cy="17.5" r="2.2" fill="#38BDF8"/><path d="M10.8 7.5 6.7 15.5M13.2 7.5l4.1 8M7.8 17.5h8.4" stroke="#9FB2FF" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  proton: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="2.3" fill="#A5B4FC"/><ellipse cx="12" cy="12" rx="8.5" ry="3.8" transform="rotate(30 12 12)" stroke="#7B8CFF" stroke-width="1.5"/><ellipse cx="12" cy="12" rx="8.5" ry="3.8" transform="rotate(-30 12 12)" stroke="#4BC3F7" stroke-width="1.5"/></svg>`,
+  quark: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.8" fill="#7B8CFF" fill-opacity=".12" stroke="#7B8CFF" stroke-width="1.5"/><path d="M12 7.2 7.8 14.8h8.4L12 7.2Z" stroke="#9FB2FF" stroke-width="1.35" stroke-linejoin="round"/><circle cx="12" cy="7.2" r="2.1" fill="#F59E0B"/><circle cx="7.8" cy="14.8" r="2.1" fill="#4BC3F7"/><circle cx="16.2" cy="14.8" r="2.1" fill="#7B8CFF"/></svg>`,
   slack: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9.5 4v5.5H7.8a1.7 1.7 0 1 1 0-3.4H9.5M4 14.5h5.5v1.7a1.7 1.7 0 1 1-3.4 0V14.5" stroke="#E01E5A" stroke-width="2" stroke-linecap="round"/><path d="M14.5 4v5.5h1.7a1.7 1.7 0 1 0 0-3.4H14.5M20 9.5h-5.5V7.8a1.7 1.7 0 1 0 3.4 0V9.5" stroke="#2EB67D" stroke-width="2" stroke-linecap="round"/><path d="M14.5 20v-5.5h1.7a1.7 1.7 0 1 1 0 3.4H14.5M9.5 20v-5.5H7.8a1.7 1.7 0 1 0 0 3.4H9.5" stroke="#ECB22E" stroke-width="2" stroke-linecap="round"/></svg>`,
   figma: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 4.5h3v4.5H9a2.25 2.25 0 0 1 0-4.5Z" fill="#F24E1E"/><path d="M12 4.5h3a2.25 2.25 0 0 1 0 4.5h-3V4.5Z" fill="#FF7262"/><path d="M9 9h3v4.5H9A2.25 2.25 0 0 1 9 9Z" fill="#A259FF"/><circle cx="14.25" cy="11.25" r="2.25" fill="#1ABCFE"/><path d="M9 13.5h3v2.25a2.25 2.25 0 1 1-3-2.12Z" fill="#0ACF83"/></svg>`,
   'chrome-devtools': `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#4285F4" stroke-width="2.2"/><path d="M5.5 7.5h6.5a4.5 4.5 0 0 1 4 2.4l3.5-2.4" stroke="#EA4335" stroke-width="2" stroke-linecap="round"/><path d="M4 13.2a8.8 8.8 0 0 0 7.5 7.7l3.2-5.5" stroke="#34A853" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="3.4" fill="#4285F4" stroke="#ECEEF4" stroke-width="1.3"/></svg>`,
@@ -226,6 +260,13 @@ export function pluginsView({
   let busyMessage = '';
   let busyError = false;
   let refreshSeq = 0;
+  let appCheckState: McpAppCheckState | null = null;
+  let appCheckLog: string[] = [];
+  let appCheckLoading = false;
+  let appInstallBusy = false;
+  let draftTap = '';
+  let draftRepo = '';
+  let draftInputsDirty = false;
   let live: PluginsLiveState = {
     googleAccount: {},
     gmail: {},
@@ -448,17 +489,61 @@ export function pluginsView({
     return row;
   }
 
+  async function runAppCheck(pluginId: string, opts?: { tap?: string; githubRepo?: string }): Promise<void> {
+    if (!api?.mcpAppCheck) return;
+    appCheckLoading = true;
+    renderSheet();
+    try {
+      const res = (await api.mcpAppCheck({
+        pluginId,
+        ...(opts?.tap ? { tap: opts.tap } : {}),
+        ...(opts?.githubRepo ? { githubRepo: opts.githubRepo } : {}),
+      })) as McpAppCheckState;
+      if (!openItem || !isPluginEntry(openItem) || openItem.id !== pluginId) return;
+      appCheckState = res;
+      if (!draftInputsDirty) {
+        draftTap = res.configuredTap || '';
+        draftRepo = res.configuredRepo || '';
+      }
+      if (res.detail) appCheckLog = [res.detail];
+    } catch (error) {
+      if (!openItem || !isPluginEntry(openItem) || openItem.id !== pluginId) return;
+      busyMessage = cleanErr(error);
+      busyError = true;
+    } finally {
+      appCheckLoading = false;
+      renderSheet();
+    }
+  }
+
   function openDrawer(item: PluginDrawerItem): void {
     openItem = item;
     busyMessage = '';
     busyError = false;
+    appCheckState = null;
+    appCheckLog = [];
+    appCheckLoading = false;
+    appInstallBusy = false;
+    draftTap = '';
+    draftRepo = '';
+    draftInputsDirty = false;
     renderSheet();
+    if (isPluginEntry(item) && item.kind === 'mcp-template' && item.appInstaller && api?.mcpAppCheck) {
+      void runAppCheck(item.id);
+    }
   }
 
   function closeDrawer(): void {
     openItem = null;
     busyMessage = '';
     busyError = false;
+    appCheckState = null;
+    appCheckLog = [];
+    appCheckLoading = false;
+    appInstallBusy = false;
+    draftTap = '';
+    draftRepo = '';
+    draftInputsDirty = false;
     renderSheet();
   }
 
@@ -838,6 +923,137 @@ export function pluginsView({
       targetField.append(targetInput);
 
       sheet.append(nameField, kindField, targetField);
+
+      if (templateItem?.appInstaller && (api?.mcpAppCheck || api?.mcpAppInstall)) {
+        const card = el('div', 'pv-installer-card');
+        const head = el('div', 'pv-installer-head');
+        head.append(el('strong', '', 'App MCP Installer & Updater'));
+        const pillText = appCheckLoading
+          ? 'Checking…'
+          : appInstallBusy
+            ? 'Working…'
+            : appCheckState?.updateAvailable
+              ? `Update ${appCheckState.latestRelease?.tagName || 'available'}`
+              : appCheckState?.healthy
+                ? `Healthy · ${appCheckState.toolCount || 0} tools`
+                : appCheckState?.installed
+                  ? 'Installed'
+                  : 'Not installed';
+        const pillClass = appCheckState?.updateAvailable
+          ? 'is-configured'
+          : appCheckState?.healthy
+            ? 'is-connected'
+            : appCheckState?.installed
+              ? 'is-attention'
+              : '';
+        head.append(el('span', `pv-badge ${pillClass}`.trim(), pillText));
+        card.append(head);
+
+        const metaLines: string[] = [];
+        if (appCheckState?.installed) {
+          metaLines.push(`Binary: ${appCheckState.binaryPath || appCheckState.target || templateItem.mcp?.target}`);
+          if (appCheckState.version) metaLines.push(`Version: ${appCheckState.version}`);
+          if (appCheckState.installedRelease) metaLines.push(`Release: ${appCheckState.installedRelease}`);
+          if (appCheckState.missingDeps?.length) metaLines.push(`Missing optional deps: ${appCheckState.missingDeps.join(', ')}`);
+        } else if (templateItem.appInstaller.bundled) {
+          metaLines.push('Ready for one-click local install from Baryon (or Homebrew tap / GitHub Releases).');
+        } else {
+          metaLines.push(`Configure a Homebrew tap (owner/tap) or GitHub Releases repo (owner/${templateItem.appInstaller.defaultRepoName || templateItem.id}).`);
+        }
+        card.append(el('p', 'pv-installer-meta', metaLines.join(' · ')));
+
+        const fields = el('div', 'pv-installer-fields');
+        const tapLabel = el('label', 'pv-field');
+        tapLabel.append('Homebrew tap');
+        const tapInput = el('input');
+        tapInput.placeholder = 'owner/tap';
+        tapInput.value = draftTap;
+        tapInput.oninput = () => { draftInputsDirty = true; draftTap = tapInput.value; };
+        tapLabel.append(tapInput);
+
+        const repoLabel = el('label', 'pv-field');
+        repoLabel.append('GitHub Releases repo');
+        const repoInput = el('input');
+        repoLabel.append(repoInput);
+        repoInput.placeholder = `owner/${templateItem.appInstaller.defaultRepoName || templateItem.id}`;
+        repoInput.value = draftRepo;
+        repoInput.oninput = () => { draftInputsDirty = true; draftRepo = repoInput.value; };
+
+        fields.append(tapLabel, repoLabel);
+        card.append(fields);
+
+        const installerActions = el('div', 'pv-sheet-actions');
+        const runInstallOrUpdate = (mode: 'install' | 'update'): void => {
+          void runAction(async () => {
+            appInstallBusy = true;
+            setMsg(mode === 'update' ? `Updating ${templateItem.name}…` : `Installing & connecting ${templateItem.name}…`);
+            renderSheet();
+            try {
+              const res = (await api!.mcpAppInstall({
+                pluginId: templateItem.id,
+                mode,
+                ...(draftTap.trim() ? { tap: draftTap.trim() } : {}),
+                ...(draftRepo.trim() ? { githubRepo: draftRepo.trim() } : {}),
+                autoConnect: true,
+              })) as McpAppInstallResponse;
+              if (res.status) appCheckState = res.status;
+              if (Array.isArray(res.log)) appCheckLog = res.log;
+              const target = res.status?.target || templateItem.mcp?.target || '';
+              if (res.ok && !res.connected && !existing && target && api?.connectorAdd) {
+                await api.connectorAdd({ name: templateItem.mcp?.name || templateItem.id, kind: 'command', target });
+              }
+              const count = res.status?.toolCount ?? 0;
+              setMsg(
+                res.status?.healthy
+                  ? `${mode === 'update' ? 'Updated' : 'Installed'} & connected ${templateItem.name} (${count} tool${count === 1 ? '' : 's'} ready).`
+                  : `${mode === 'update' ? 'Updated' : 'Installed'} ${templateItem.name}.`,
+              );
+            } finally {
+              appInstallBusy = false;
+            }
+          });
+        };
+
+        if (!appCheckState?.installed || !existing) {
+          const installBtn = el(
+            'button',
+            'pv-btn-primary',
+            appCheckState?.installed ? 'Connect & Verify MCP' : 'Install & Connect',
+          );
+          installBtn.type = 'button';
+          installBtn.disabled = appInstallBusy || !api?.mcpAppInstall;
+          installBtn.onclick = () => runInstallOrUpdate('install');
+          installerActions.append(installBtn);
+        }
+
+        if (appCheckState?.installed) {
+          const updateBtn = el('button', existing ? 'pv-btn-primary' : 'pv-btn-quiet', 'Update');
+          updateBtn.type = 'button';
+          updateBtn.disabled = appInstallBusy || !api?.mcpAppInstall;
+          updateBtn.onclick = () => runInstallOrUpdate('update');
+          installerActions.append(updateBtn);
+        }
+
+        const recheckBtn = el('button', 'pv-btn-quiet', 'Re-check');
+        recheckBtn.type = 'button';
+        recheckBtn.disabled = appCheckLoading || appInstallBusy || !api?.mcpAppCheck;
+        recheckBtn.onclick = () => {
+          busyMessage = '';
+          busyError = false;
+          void runAppCheck(templateItem.id, {
+            tap: draftTap.trim() || undefined,
+            githubRepo: draftRepo.trim() || undefined,
+          });
+        };
+        installerActions.append(recheckBtn);
+        card.append(installerActions);
+
+        if (appCheckLog.length > 0) {
+          card.append(el('pre', 'pv-install-log', appCheckLog.join('\n')));
+        }
+        sheet.append(card);
+      }
+
       sheet.append(el('p', 'pv-sheet-note', 'MCP connectors give Fairy work sessions extra tools and run with your local account access. Fairy always asks for approval before running connector tools unless allowed for that chat.'));
 
       const actions = el('div', 'pv-sheet-actions');

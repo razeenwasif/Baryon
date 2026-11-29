@@ -87,6 +87,7 @@ import './floating-panel.css';
 import './radial-menu.css';
 import './bubble-glass.css';
 import './workspace.css';
+import './session-overview.css';
 import './wallpaper.css';
 import './dialogs.css';
 import './work-folder-picker.css';
@@ -97,6 +98,7 @@ import { WalkingAnimation } from './walking-animation.js';
 import { createComposerQueue, setupComposerQueue } from './composer-queue.js';
 import { createComposerStash, setupComposerStash } from './composer-stash.js';
 import { sideChatPane } from './side-chat-pane.js';
+import { setupSessionOverview, type SessionOverviewController } from './session-overview.js';
 import { formatQuotedPrompt, setupQuoteSelection } from './quote-selection.js';
 import { setupQuitHoldOverlay } from './quit-hold-overlay.js';
 import { setupSecretRequestsBanner } from './secret-requests-ui.js';
@@ -130,7 +132,10 @@ import type { AcademyApi } from './academy/types.js';
 import type { AnalyticsViewController } from './analytics-view.js';
 import type { AcademyViewController } from './academy-view.js';
 import type { GameViewController } from './game-view.js';
+import type { GravitonOpenTarget, GravitonViewController } from './graviton-view.js';
 import type { NeutrinoOpenTarget, NeutrinoViewController } from './neutrino-view.js';
+import type { NexusOpenTarget, NexusViewController } from './nexus-view.js';
+import type { StratusOpenTarget, StratusViewController } from './stratus-view.js';
 import type { NotebookSpeechSpeakResult, NotebookViewController } from './notebook-view.js';
 import type { QuoteEntry, QuoteSelectionController } from './quote-selection.js';
 import type { RadialMenuController } from './radial-menu.js';
@@ -163,6 +168,7 @@ interface AppPreloadApi extends BaryonPreloadApi {
 
 interface PowerState {
   optional?: boolean;
+  fps?: number;
   handsFree?: boolean;
   screenMs?: number;
   playbackMs?: number;
@@ -440,7 +446,7 @@ let notebookVoiceChanged = () => {};
 // The notebook tutor's answer being read aloud: its clips, and its turn, so a newer one or Stop silences an older one.
 let notebookVoiceQueue: ReplyAudio<ReplyAudioPart, PreparedSpeechPart> | null = null, notebookVoiceTurn = 0;
 let workPartial: DrawnMessage | null = null, workText = '', workTextTimer: ReturnType<typeof setTimeout> | null = null, workSending = false;
-let drawnHistory = '', sessionList: SessionListController, sidePane: SidePaneController, busy = false, generation = 0, recorder: MediaRecorder | null = null, stream: MediaStream | null = null, recordingTimeout: ReturnType<typeof setTimeout> | undefined, audio: ClipPlayback | null = null, audioContext: AudioContext | null = null, activeVoiceQueue: ReplyAudio<ReplyAudioPart, PreparedSpeechPart> | null = null, avatar: Avatar | undefined, pinned = false, floating = false, passthrough = false;
+let drawnHistory = '', sessionList: SessionListController, sidePane: SidePaneController, sessionOverview: SessionOverviewController | null = null, busy = false, generation = 0, recorder: MediaRecorder | null = null, stream: MediaStream | null = null, recordingTimeout: ReturnType<typeof setTimeout> | undefined, audio: ClipPlayback | null = null, audioContext: AudioContext | null = null, activeVoiceQueue: ReplyAudio<ReplyAudioPart, PreparedSpeechPart> | null = null, avatar: Avatar | undefined, pinned = false, floating = false, passthrough = false;
 let activeRequestMode: string | null = null;
 let radialMenu: RadialMenuController | null = null, modelMenu: ReturnType<typeof setupModelMenu> | null = null;
 const conversationTimer = new ConversationTimer();
@@ -558,6 +564,10 @@ $('#app').innerHTML = `
     <section id="usage-view" aria-label="Usage" hidden></section>
     <section id="pricing-view" aria-label="Plans &amp; Pricing" hidden></section>
     <section id="neutrino-view" aria-label="Neutrino" hidden></section>
+    <section id="graviton-view" aria-label="Graviton" hidden></section>
+    <section id="stratus-view" aria-label="Stratus" hidden></section>
+    <section id="nexus-view" aria-label="Nexus" hidden></section>
+    <aside id="session-overview" class="session-overview" aria-label="Session overview" hidden></aside>
     <aside id="side-pane" aria-label="Side panel" hidden></aside>
     <nav id="pane-rail" role="tablist" aria-orientation="vertical" aria-label="Side panel"></nav>
   </main>
@@ -851,13 +861,10 @@ const showSidebarMode = (mode: string) => {
 };
 showSidebarMode(savedSidebarMode());
 const workFolderPicker = createWorkFolderPicker({ api, onError: (text: string) => error(text) });
-async function pickWorkFolderIfRemote(folder?: string, { title = 'Choose a folder on mini', confirmLabel = 'Work here' } = {}) {
+async function pickWorkFolderIfRemote(folder?: string, { title = 'New work session', confirmLabel = 'Add' } = {}) {
   if (typeof folder === 'string' && folder) return { cancelled: false, folder };
-  if (state.remote) {
-    const picked = await workFolderPicker.pick({ title, confirmLabel, initialFolders: state.workFolders || [] });
-    return picked ? { cancelled: false, folder: picked } : { cancelled: true, folder: undefined };
-  }
-  return { cancelled: false, folder: undefined };
+  const picked = await workFolderPicker.pick({ title, confirmLabel, initialFolders: state.workFolders || [], isRemote: Boolean(state.remote) });
+  return picked ? { cancelled: false, folder: picked } : { cancelled: true, folder: undefined };
 }
 sessionList = setupSessionList({ api: api as AppPreloadApi, root: $('#recent-list'), notebooks: $('#notebook-list'), selectButton: $('#select-chats'), selectionBar: $('#selection-bar'), label: $('.side-recent-label'), mode: savedSidebarMode() === 'work' ? 'work' : 'chat', onMode: showSidebarMode, isBusy: () => busy, isRemote: () => Boolean(state.remote), defaultProvider: () => state.settings?.workProvider || 'claude', onOpen: next => showSession(next as AppState), onError: (text: string) => error(text),
   onConvertToWork: async (id, folder) => {
@@ -917,10 +924,10 @@ const a2uiHandlers = (messageAt = '') => ({
     } catch (e) { error(errorMessage(e)); }
   },
 });
-const workView = setupWorkView({ api: api as AppPreloadApi, openLink: openReplyLink, onStep: row => { if (row?.status !== 'running') return; const words = String(row.summary || row.tool || 'Working…').slice(0, 80), kind = toolOfStep(row.tool); paintStatus($('#status'), words, kind); paintStatus($('#floating-status'), words, kind); headerStatusText = words.slice(0, 60); syncChatHeader(headerStatusText); }, messages: $('#messages'), onError: (text: string) => error(text), onText: showWorkText, onDone: workFinished, onStarted: workStarted, onBrowser: () => sidePane.show('browser'), onSimulator: () => { if (!sidePane.isOpen('simulator')) sidePane.show('simulator'); }, onPage: artifact => sidePane.show('artifacts', { artifact: artifact.id, seq: artifact.seq }),
+const workView = setupWorkView({ api: api as AppPreloadApi, openLink: openReplyLink, onStep: row => { sessionOverview?.sync(); if (row?.status !== 'running') return; const words = String(row.summary || row.tool || 'Working…').slice(0, 80), kind = toolOfStep(row.tool); paintStatus($('#status'), words, kind); paintStatus($('#floating-status'), words, kind); headerStatusText = words.slice(0, 60); syncChatHeader(headerStatusText); }, messages: $('#messages'), onError: (text: string) => error(text), onText: showWorkText, onDone: workFinished, onStarted: workStarted, onBrowser: () => sidePane.show('browser'), onSimulator: () => { if (!sidePane.isOpen('simulator')) sidePane.show('simulator'); }, onPage: artifact => sidePane.show('artifacts', { artifact: artifact.id, seq: artifact.seq }),
   onA2UI: surfaces => { if (!surfaces?.length) return; workPartial ||= message('assistant', ''); mountA2UISurfaces(workPartial.item, surfaces, a2uiHandlers('')); },
   // Fairy's task list goes in the to-do box above the composer; the side panel's Tasks tab still has it too.
-  onTasks: (tasks, live) => { sidePane.refresh(); todoBox.set(tasks, { live }); },
+  onTasks: (tasks, live) => { sidePane.refresh(); todoBox.set(tasks, { live }); sessionOverview?.sync(); },
   onWaiting: title => { status('Fairy needs your OK'); if (floating) bubble(`I need your OK: ${title}. Open the window to answer.`, { reset: true }); } });
 // A file's commits, from Files or Changes, in the Git panel.
 let gitView: ReturnType<typeof gitPane>;
@@ -950,6 +957,7 @@ const updateSwarmWorkBar = (swarm: SwarmPaneState | null) => {
   button.dataset.count = count ? String(count) : '';
   button.classList.toggle('is-running', Boolean((swarm?.counts?.active ?? 0) > 0));
   button.classList.toggle('has-merge', Boolean(!swarm?.counts?.active && (swarm?.counts?.unmerged ?? 0) > 0));
+  sessionOverview?.sync();
 };
 const agentSwarmView = swarmPane({ api: api as AppPreloadApi, work: () => state.sessions?.work ?? null, currentSession: () => state.sessions?.active, onError: (text: string) => error(text), onChange: updateSwarmWorkBar });
 $('#work-swarm-btn').onclick = () => sidePane.show('swarm');
@@ -1027,12 +1035,113 @@ const sideChatView = sideChatPane({
     $('#message').focus();
     status('Added side answer to composer');
   },
+  onChange: () => sessionOverview?.sync(),
   onError: (text: string) => error(text),
 });
+const BOARD_MODE_CLASSES = [
+  'notebook-open', 'research-open', 'analytics-open', 'boards-open', 'goals-open',
+  'runs-open', 'plugins-open', 'usage-open', 'studio-open', 'diffusion-open',
+  'worlds-open', 'game-open', 'design-open', 'academy-open', 'pricing-open', 'neutrino-open', 'graviton-open', 'stratus-open', 'nexus-open',
+];
+const isBoardModeOpen = () => BOARD_MODE_CLASSES.some(cls => document.documentElement.classList.contains(cls));
+let suspendedWorkPane: SidePaneState | null = null;
+let boardPaneRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+const clearBoardPaneRestore = () => { if (boardPaneRestoreTimer) { clearTimeout(boardPaneRestoreTimer); boardPaneRestoreTimer = null; } };
+const onBoardModeShow = () => {
+  requestBackgroundSync();
+  sidePane?.syncRail?.();
+  sessionOverview?.sync();
+  clearBoardPaneRestore();
+  if (!suspendedWorkPane && state.sessions?.work) {
+    const snap = sidePane?.snapshot();
+    if (snap?.open) {
+      suspendedWorkPane = snap;
+      sidePane.collapseQuietly();
+      syncChatHeader();
+      sessionOverview?.sync();
+    }
+  }
+};
+const onBoardModeHide = () => {
+  requestBackgroundSync();
+  sidePane?.syncRail?.();
+  sessionOverview?.sync();
+  clearBoardPaneRestore();
+  boardPaneRestoreTimer = setTimeout(() => {
+    boardPaneRestoreTimer = null;
+    if (isBoardModeOpen() || !state.sessions?.work || !suspendedWorkPane) return;
+    const snap = suspendedWorkPane;
+    suspendedWorkPane = null;
+    sidePane.restore(snap);
+    syncChatHeader();
+    sessionOverview?.sync();
+  }, 0);
+};
 sidePane = setupSidePane({ root: $('#side-pane'), rail: $('#pane-rail'), panes: [todayController as unknown as SidePaneDefinition,
   meetingPane({ api: api as AppPreloadApi, meeting: () => meetingPanel.state, toggle: () => $('#meeting-toggle').click(), render: (element, text) => renderReply(element, text), onError: (text: string) => error(text) }),
   outlinePane(), sideChatView as unknown as SidePaneDefinition, sourcesPane({ api: api as AppPreloadApi, onError: (text: string) => error(text), history: () => state.history as WebSourceHistoryEntry[] }), pagesPane as unknown as SidePaneDefinition, filesPane({ api: api as AppPreloadApi, onError: (text: string) => error(text), openData: link => api!.gitPathOf(link).then(path => path ? sidePane.show('data', path) : error('Open a work session containing this data file to inspect it in the Data pane.')).catch((e: unknown) => error(errorMessage(e))), history: { available: () => Boolean(state.sessions?.work), open: link => api!.gitPathOf(link).then(path => path ? fileHistory(path) : error('That file isn’t in this work session’s folder, so it has no history here.')).catch((e: unknown) => error(errorMessage(e))) } }), dataPane({ api: api as AppPreloadApi, work: () => state.sessions?.work ?? null, onError: (text: string) => error(text), openAnalytics: api?.analytics ? async relPath => { const res = await api!.analytics('importWorkFile', relPath); hideOtherBoards(); hidePlugins(); hideUsage(); const view = await openAnalytics(); if (res?.dataset?.id) await view?.openDataset(res.dataset.id, { mode: 'learn' }); else view?.show(); } : null }), workView.pane, agentSwarmView, tracePane({ api: api as AppPreloadApi, currentSession: () => state.sessions?.active ?? null, onError: (text: string) => error(text) }), journalPane({ api: api as AppPreloadApi, work: () => state.sessions?.work ?? null, openChat: id => void openChat(id).catch((e: unknown) => error(errorMessage(e))), onError: (text: string) => error(text) }), changes, gitView = gitPane({ api: api as AppPreloadApi, work: () => (state.sessions?.work ?? null) as GitWorkSession | null, draft: text => { setDraft(text); $('#message').focus(); status('Ready to send: change the question if you like, then press Return'); }, openWork: (next, said) => { showSession(next as unknown as AppState); sidePane.show('git'); $('#message').focus(); if (said) status(said); }, ask: (record, text) => { attachmentDraft.restore([record as AttachmentItem]); setDraft(text); $('#message').focus(); status('Ready to send: change the question if you like, then press Return'); }, openNeutrinoPage: target => { hideOtherBoards(); hidePlugins(); hideUsage(); void openNeutrino().then(view => view?.open(target as NeutrinoOpenTarget)); }, onError: (text: string) => error(text), openLink: url => api?.openSource(url).catch((e: unknown) => error(errorMessage(e))) }),
-  terminalView as unknown as SidePaneDefinition, browserView as unknown as SidePaneDefinition, computePane({ api: api as AppPreloadApi, onOpenRun: (folder, id) => void openRuns().then(view => view?.open(folder, id)), onError: (text: string) => error(text) }), simulatorPane({ api: api as AppPreloadApi, onError: (text: string) => error(text) }), ...(sweep ? [sweep.pane] : []), ...(relay ? [relay.pane] : [])], currentSession: () => activeSessionKey(), onChange: pane => { api?.sessionPane(pane).catch((e: unknown) => error(errorMessage(e))); syncChatHeader(); } });
+  terminalView as unknown as SidePaneDefinition, browserView as unknown as SidePaneDefinition, computePane({ api: api as AppPreloadApi, onOpenRun: (folder, id) => void openRuns().then(view => view?.open(folder, id)), onError: (text: string) => error(text) }), simulatorPane({ api: api as AppPreloadApi, onError: (text: string) => error(text) }), ...(sweep ? [{ ...sweep.pane, hiddenInRail: true }] : []), ...(relay ? [{ ...relay.pane, hiddenInRail: true }] : [])], railActions: [
+  {
+    id: 'neutrino',
+    title: 'Neutrino',
+    active: () => document.documentElement.classList.contains('neutrino-open'),
+    onClick: () => {
+      if (document.documentElement.classList.contains('neutrino-open')) { hideNeutrino(); return; }
+      hideOtherBoards(); hidePlugins(); hideUsage();
+      void openNeutrino().then(v => v?.show());
+    },
+  },
+  {
+    id: 'graviton',
+    title: 'Graviton',
+    active: () => document.documentElement.classList.contains('graviton-open'),
+    onClick: () => {
+      if (document.documentElement.classList.contains('graviton-open')) { hideGraviton(); return; }
+      hideOtherBoards(); hidePlugins(); hideUsage();
+      void openGraviton().then(v => v?.show());
+    },
+  },
+  {
+    id: 'stratus',
+    title: 'Stratus (Google Cloud)',
+    active: () => document.documentElement.classList.contains('stratus-open'),
+    onClick: () => {
+      if (document.documentElement.classList.contains('stratus-open')) { hideStratus(); return; }
+      hideOtherBoards(); hidePlugins(); hideUsage();
+      void openStratus().then(v => v?.show());
+    },
+  },
+  {
+    id: 'nexus',
+    title: 'Nexus (Cluster)',
+    active: () => document.documentElement.classList.contains('nexus-open'),
+    onClick: () => {
+      if (document.documentElement.classList.contains('nexus-open')) { hideNexus(); return; }
+      hideOtherBoards(); hidePlugins(); hideUsage();
+      void openNexus().then(v => v?.show());
+    },
+  },
+], currentSession: () => activeSessionKey(), onChange: pane => { if (!isBoardModeOpen()) { if (state.sessions) state.sessions.pane = pane; api?.sessionPane(pane).catch((e: unknown) => error(errorMessage(e))); } syncChatHeader(); sessionOverview?.sync(); if (!pane.open) void sessionOverview?.refreshGit(); } });
+sessionOverview = setupSessionOverview({
+  root: $('#session-overview'),
+  api: api as AppPreloadApi,
+  sidePane,
+  getState: () => {
+    const workSnap = workView.snapshot();
+    const sid = activeSessionKey();
+    return {
+      sessionId: sid,
+      work: state.sessions?.work ?? null,
+      artifacts: state.artifacts?.items ?? [],
+      sideTurns: sideChatView.store.turns(sid),
+      swarm: agentSwarmView.snapshot?.() ?? null,
+      tasks: workSnap.tasks,
+      liveRows: workSnap.liveRows,
+      history: state.history as Array<{ activity?: WorkActivityRow[] }>,
+    };
+  },
+  onOpenPlugins: () => { hideOtherBoards(); hideUsage(); void openPlugins().then(view => view?.show?.()); },
+});
 $('#chat-header-pane').onclick = () => sidePane.toggle(state.sessions?.work ? 'changes' : 'outline');
 const calendarSettings = setupCalendarSettings({ api: api as AppPreloadApi, root: $('#calendar-settings') });
 $('#calendar-settings').insertAdjacentHTML('afterend', '<div id="gmail-settings"></div>');
@@ -1385,6 +1494,7 @@ function syncChatHeader(liveText: string | null = null) {
     protonBtn.hidden = !work;
     protonBtn.disabled = !api?.openInProton;
   }
+  sessionOverview?.sync();
 }
 // With a little pixel animation in front for what she's doing (searching, reading, thinking…).
 function status(text: string) {
@@ -1483,6 +1593,12 @@ let academyBoard: Promise<AcademyViewController | null> | null = null;
 function hideAcademy() { void academyBoard?.then(view => view?.hide()); }
 let neutrinoBoard: Promise<NeutrinoViewController | null> | null = null;
 function hideNeutrino() { void neutrinoBoard?.then(view => view?.hide()); }
+let gravitonBoard: Promise<GravitonViewController | null> | null = null;
+function hideGraviton() { void gravitonBoard?.then(view => view?.hide()); }
+let stratusBoard: Promise<StratusViewController | null> | null = null;
+function hideStratus() { void stratusBoard?.then(view => view?.hide()); }
+let nexusBoard: Promise<NexusViewController | null> | null = null;
+function hideNexus() { void nexusBoard?.then(view => view?.hide()); }
 // Puts a chat on screen, from the state the main process returns after moving to it.
 function showSession(next: AppState) {
   closeBtw();
@@ -1494,12 +1610,17 @@ function showSession(next: AppState) {
   hideAnalytics();
   hideAcademy();
   hideNeutrino();
+  hideGraviton();
+  hideStratus();
+  hideNexus();
   state = next; if (state.sessions) sessionList.update(state.sessions);
   activityPopover?.refresh(); threadsPopover?.refresh();
   workView.end(); clearWorkText();
   conversationTimer.engage(); updateIdeas(); renderHistory();
   if (next.workRun && state.sessions?.active) { workView.begin(state.sessions.active, next.workRun); if (next.workRun.text) showWorkText(next.workRun.text); $('#messages').lastElementChild?.scrollIntoView({ block: 'end' }); }
-  syncWorkSession(); agentSwarmView.syncSession(); browserView.resetCommand(); sidePane.restore(state.sessions?.pane); composerQueueView?.render(); composerStashView?.syncBadge(); diffAnnotationChips?.render(); void secretRequestsBanner?.refresh(); quoteSelection?.clear(); sideChatView?.refresh(); syncChatHeader(); error('');
+  clearBoardPaneRestore();
+  suspendedWorkPane = null;
+  syncWorkSession(); agentSwarmView.syncSession(); browserView.resetCommand(); sidePane.restore(state.sessions?.pane); composerQueueView?.render(); composerStashView?.syncBadge(); diffAnnotationChips?.render(); void secretRequestsBanner?.refresh(); quoteSelection?.clear(); sideChatView?.refresh(); syncChatHeader(); sessionOverview?.sync(); void sessionOverview?.refreshGit(); error('');
 }
 function workRunOnScreen() { return Boolean(state.sessions?.work && state.sessions.active && state.sessions.running?.[state.sessions.active]); }
 // A chat that's working offers Stop, whatever else is going on elsewhere.
@@ -1649,6 +1770,7 @@ function updateState() {
   if (!manualDesktop && mode === 'desktop') document.querySelector<HTMLElement>('[data-mode="chat"]')?.click();
   notebookVoiceChanged();
   avatar?.setEffectsEnabled(state.settings.pixelEffects !== 'off');
+  avatar?.setPower(effectiveAvatarPower(ambient.power));
   const displayName = state.settings.name || 'Fairy';
   $('#character-name').replaceChildren(document.createTextNode(displayName), Object.assign(document.createElement('span'), { textContent: '✧' }));
   $('#connection').textContent = conversationReady() ? ({ deepseek: 'DeepSeek ready', codex: 'ChatGPT connected', antigravity: 'Gemini connected', claude: 'Claude connected', openai: 'API ready' } as Record<string, string>)[state.settings.backend] : 'Setup needed';
@@ -1982,6 +2104,11 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'), reducedTra
 // The rail's velvet button: from the wallpaper to Velvet (near-black, its aurora grid) and back, poured in from Fairy's eye with a
 // ring running out, as on the phone. It remembers the picture to go back to (wallpaperLast).
 let bgAnimOff = loadBgAnimOff();
+function effectiveAvatarPower(power?: PowerState): PowerState {
+  return (bgAnimOff && !companionAnimationsEnabled)
+    ? { ...(power || {}), fps: 0, optional: false }
+    : (power || {});
+}
 function syncBgAnimButton() {
   document.documentElement.classList.toggle('bg-anim-off', bgAnimOff);
   const button = $('#wallpaper-toggle');
@@ -1997,6 +2124,7 @@ $('#wallpaper-toggle').onclick = () => {
   bgAnimOff = toggleBgAnimOff(bgAnimOff);
   saveBgAnimOff(bgAnimOff);
   syncWallpaper();
+  avatar?.setPower(effectiveAvatarPower(ambient.power));
   window.dispatchEvent(new CustomEvent('fairy:bg-anim-change', { detail: { off: bgAnimOff } }));
 };
 // Efficiency audit, fix 4: the main process says when nobody can see the window (covered, on another Space, minimized,
@@ -2019,10 +2147,13 @@ function syncWallpaper() {
   const pluginsOpen = classes.contains('plugins-open');
   const usageOpen = classes.contains('usage-open');
   const neutrinoOpen = classes.contains('neutrino-open');
-  const chatOpen = !notebook && !research && !pluginsOpen && !usageOpen && !neutrinoOpen && !classes.contains('home');
+  const gravitonOpen = classes.contains('graviton-open');
+  const stratusOpen = classes.contains('stratus-open');
+  const nexusOpen = classes.contains('nexus-open');
+  const chatOpen = !notebook && !research && !pluginsOpen && !usageOpen && !neutrinoOpen && !gravitonOpen && !stratusOpen && !nexusOpen && !classes.contains('home');
   const notebookChatOpen = notebook && classes.contains('notebook-book');
   applyWallpaper(document.documentElement, wallpaperState({ settings, ...seen,
-    reducedTransparency: reducedTransparency.matches, research: research || pluginsOpen || usageOpen || neutrinoOpen, notebook, chatOpen,
+    reducedTransparency: reducedTransparency.matches, research: research || pluginsOpen || usageOpen || neutrinoOpen || gravitonOpen || stratusOpen || nexusOpen, notebook, chatOpen,
     animOff: bgAnimOff,
     busy: busy || classes.contains('desktop-working'), listening: Boolean(recorder) || voiceGate.engaged || Boolean(handsFree.processing) }));
   // Notebook's own sky, over whatever the wallpaper is (active only on Notebooks Home, fades smoothly in notebook chat).
@@ -2191,13 +2322,13 @@ function workStarted(event: WorkStartedEvent) {
   if (event.session !== state.sessions?.active || workSending) return;
   if (event.history) state.history = event.history as AppHistoryEntry[];
   workView.end(); clearWorkText(); renderHistory();
-  workView.begin(event.session); status('Working…'); syncWorkSession();
+  workView.begin(event.session); status('Working…'); syncWorkSession(); sessionOverview?.sync();
 }
 async function workFinished(event: WorkDoneEvent) {
   if (event.session !== state.sessions?.active) return;
   const wasSteered = steeringPending?.sessionId === event.session;
   if (event.history) state.history = event.history as AppHistoryEntry[];
-  workView.end(); clearWorkText(); renderHistory(); syncWorkSession();
+  workView.end(); clearWorkText(); renderHistory(); syncWorkSession(); sessionOverview?.sync(); void sessionOverview?.refreshGit();
   status(event.failed ? (wasSteered ? 'Steering…' : 'Stopped') : 'Ready when you are');
   bubble(event.text ?? '', { reset: true });
   if (!event.failed || wasSteered) void drainComposerQueue(event.session);
@@ -3181,7 +3312,7 @@ $('#tab-phone').addEventListener('click', () => { phoneSettings.render(); phoneL
 const PANE_NAMES = { today: 'Today', meeting: 'Meeting', outline: 'Outline', 'side-chat': 'Side chat', sources: 'Sources', artifacts: 'Pages', files: 'Files', data: 'Data', tasks: 'Tasks', swarm: 'Swarm', trace: 'Run trace', journal: 'Lab journal', compute: 'Compute', changes: 'Changes', git: 'Git', terminal: 'Terminal', browser: 'Browser' };
 const startChat = async () => { showSession(await api!.sessionNew()); $('#message').focus(); };
 const startWork = async (folder?: string) => {
-  const picked = await pickWorkFolderIfRemote(folder, { title: 'New work session on mini', confirmLabel: 'Work here' });
+  const picked = await pickWorkFolderIfRemote(folder, { title: state.remote ? 'New work session on mini' : 'New work session', confirmLabel: 'Add' });
   if (picked.cancelled) return;
   const next = await api!.sessionNewWork(picked.folder ?? '');
   if (next) { showSession(next); status('New work session'); $('#message').focus(); }
@@ -3290,6 +3421,7 @@ const slashCommands = () => [
   { name: 'compute', about: 'Open the Compute panel for Nexus tickets, running jobs, logs & outputs', run: () => sidePane.show('compute') },
   { name: 'data', about: 'Open the Data pane to inspect CSV, JSON, Parquet, or SQLite files', run: () => sidePane.show('data') },
   { name: 'swarm', about: 'Deploy parallel agents in isolated workspaces', run: () => { if (!state.sessions?.work) { error('Open a work session first to deploy a parallel agent swarm.'); return; } sidePane.show('swarm'); } },
+  { name: 'round', about: 'Iterative judge loop: /round-<rounds|inf>-<score>-<multi> <task> (default 4, 7/10)', run: () => { setDraft('/round-4-7-multi '); $('#message').focus(); } },
   { name: 'council', about: 'Ask multiple model families to debate a design before building', run: () => { setDraft('/council '); $('#message').focus(); } },
   { name: 'teamwork', about: 'Deploy parallel agents in isolated workspaces (alias for /swarm)', run: () => { if (!state.sessions?.work) { error('Open a work session first to deploy a parallel agent swarm.'); return; } sidePane.show('swarm'); } },
   { name: 'agents', about: 'Open the Parallel Agent Swarm panel (alias for /swarm)', run: () => { if (!state.sessions?.work) { error('Open a work session first to deploy a parallel agent swarm.'); return; } sidePane.show('swarm'); } },
@@ -3304,6 +3436,17 @@ const slashCommands = () => [
   { name: 'plugins', about: 'Open Plugins & Integrations gallery', run: () => { $('#sidebar-plugins').click(); } },
   { name: 'attach', about: 'Attach files to your message', run: () => attachmentDraft.choose() },
   { name: 'import', about: 'Import new chats from Claude Code', run: async () => { status('Importing from Claude Code…'); status((await api!.claudeImport()).text); } },
+  { name: 'import-antigravity', about: 'Import new chats from Antigravity', run: async () => { status('Importing from Antigravity…'); status((await api!.antigravityImport()).text); } },
+  { name: 'import-codex', about: 'Import new chats from ChatGPT Codex', run: async () => { status('Importing from ChatGPT Codex…'); status((await api!.codexImport()).text); } },
+  { name: 'import-all', about: 'Import new chats from Claude Code, Antigravity & ChatGPT Codex', run: async () => {
+    status('Importing chats from Claude Code, Antigravity & Codex…');
+    const [cc, agy, cdx] = await Promise.all([
+      api!.claudeImport().catch((e: unknown) => ({ text: `Claude Code: ${(e as Error).message}` })),
+      api!.antigravityImport().catch((e: unknown) => ({ text: `Antigravity: ${(e as Error).message}` })),
+      api!.codexImport().catch((e: unknown) => ({ text: `Codex: ${(e as Error).message}` })),
+    ]);
+    status([cc.text, agy.text, cdx.text].filter(Boolean).join(' · '));
+  } },
   { name: 'recall', about: 'Search across all past chats and work sessions', run: () => palette.open() },
 ];
 setupSlashMenu({ input: $('#message'), parent: $('.composer'), onError: (text: string) => error(text), commands: async () => [...slashCommands(), ...(api ? await api.skillsList() : []).map((skill: { name: string; description?: string; source?: string }) => ({ name: skill.name, about: skill.description ?? '', source: skill.source }))] });
@@ -3396,14 +3539,14 @@ const palette = setupPalette({ parent: $('#app'), enabled: () => !floating && Bo
 api?.onPalette?.(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true })));
 new MutationObserver(() => browserView.sync()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
 let lastViewClasses = '';
-const viewClassesOf = () => ['home', 'notebook-open', 'notebook-book', 'academy-open', 'research-open', 'diffusion-open', 'runs-open', 'goals-open', 'plugins-open', 'boards-open', 'analytics-open', 'usage-open', 'neutrino-open'].filter(c => document.documentElement.classList.contains(c)).join(' ');
+const viewClassesOf = () => ['home', 'notebook-open', 'notebook-book', 'academy-open', 'research-open', 'diffusion-open', 'runs-open', 'goals-open', 'plugins-open', 'boards-open', 'analytics-open', 'usage-open', 'neutrino-open', 'graviton-open', 'stratus-open', 'nexus-open'].filter(c => document.documentElement.classList.contains(c)).join(' ');
 lastViewClasses = viewClassesOf();
 new MutationObserver(() => {
   browserView.sync();
   const nextView = viewClassesOf();
-  if (nextView !== lastViewClasses) { lastViewClasses = nextView; requestBackgroundSync(); }
+  if (nextView !== lastViewClasses) { lastViewClasses = nextView; requestBackgroundSync(); sessionOverview?.sync(); }
 }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-api?.onArtifacts(value => pagesPane.update(value, () => sidePane.redraw()));
+api?.onArtifacts(value => { pagesPane.update(value, () => sidePane.redraw()); if (value?.items) state.artifacts = value; sessionOverview?.sync(); });
 $('#sidebar-search-input').onkeydown = event => { if (event.key === 'Escape') setSidebarSearch(false); };
 try { if (localStorage.getItem('fairy-sidebar') === 'collapsed') setSidebarCollapsed(true); } catch {}
 $('#sidebar-new-note').onclick = () => $('#notes-develop').click();
@@ -3419,7 +3562,7 @@ $('#action-rail').append($('.window-tools'));
 let studyNotebooks: Promise<NotebookViewController | null> | null = null;
 const openNotebooks = () => !featureOn('notebooks') ? Promise.resolve(null) : (studyNotebooks ??= import('./notebook-view.js').then(({ notebookView }) => notebookView({ api: api as AppPreloadApi, root: $('#notebook-view'), sidebarButton: $('#sidebar-study'), sidebarSlot: $('#notebook-sources'), onPaper: paperSidebar,
   // Notebook's sky shows and the wallpaper rests while it's open.
-  onShow: () => requestBackgroundSync(), onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow, onHide: onBoardModeHide,
   openPage: artifact => sidePane.show('artifacts', { artifact: artifact.id, seq: artifact.seq }),
   // Research (stage 8.10): a Deep Research report opens a new investigation's form, filled in from it.
   onInvestigate: seed => draftInvestigation(seed),
@@ -3439,27 +3582,27 @@ const openResearch = () => !featureOn('research') ? Promise.resolve(null) : (res
   // Reproduce a paper (stage 6, Decision 11): one-click Reproduce from a paper in Research's literature.
   onReproduce: paper => void startReproduction(paper),
   // Velvet's grid stands down while Research shows its lattice.
-  onShow: () => requestBackgroundSync(), onHide: () => requestBackgroundSync() }))
+  onShow: onBoardModeShow, onHide: onBoardModeHide }))
   .catch((e: unknown) => { researchBoard = null; error(`Research couldn’t open: ${errorMessage(e)}`); return null; }));
 const hideResearch = () => { void researchBoard?.then(view => view?.hide()); };
 // Diffusion: where images and videos will be made; a placeholder for now, loaded the first time it's opened, in the
 // same place. One of the notebooks, Research and Diffusion is open at a time.
 let diffusionBoard: Promise<{ hide: () => void; toggle: () => void; show?: () => void } | null> | null = null;
-const openDiffusion = () => !featureOn('studio') ? Promise.resolve(null) : (diffusionBoard ??= import('./studio-view.js').then(({ studioView }) => studioView({ api: api as AppPreloadApi, root: $('#diffusion-view'), onError: error, onOpenSettings: pane => settingsAt(pane), onLaunchWorld: seed => { hideOtherBoards(); hidePlugins(); hideUsage(); void openWorlds().then(view => view?.openWithSeed?.(seed as never)); }, onSendToGame: asset => { hideOtherBoards(); hidePlugins(); hideUsage(); void openGame().then(view => view?.openWithAsset?.(asset as never)); }, sidebarButton: $('#sidebar-diffusion'), onShow: () => requestBackgroundSync(), onHide: () => requestBackgroundSync() }))
+const openDiffusion = () => !featureOn('studio') ? Promise.resolve(null) : (diffusionBoard ??= import('./studio-view.js').then(({ studioView }) => studioView({ api: api as AppPreloadApi, root: $('#diffusion-view'), onError: error, onOpenSettings: pane => settingsAt(pane), onLaunchWorld: seed => { hideOtherBoards(); hidePlugins(); hideUsage(); void openWorlds().then(view => view?.openWithSeed?.(seed as never)); }, onSendToGame: asset => { hideOtherBoards(); hidePlugins(); hideUsage(); void openGame().then(view => view?.openWithAsset?.(asset as never)); }, sidebarButton: $('#sidebar-diffusion'), onShow: onBoardModeShow, onHide: onBoardModeHide }))
   .catch((e: unknown) => { diffusionBoard = null; error(`Studio couldn’t open: ${errorMessage(e)}`); return null; }));
 const hideDiffusion = () => { void diffusionBoard?.then(view => view?.hide()); };
 let worldsBoard: Promise<WorldsViewController | null> | null = null;
-const openWorlds = () => !featureOn('worlds') ? Promise.resolve(null) : (worldsBoard ??= import('./worlds-view.js').then(({ worldsView }) => worldsView({ api: api as AppPreloadApi, root: $('#worlds-view'), sidebarButton: $('#sidebar-worlds'), onError: error, onOpenSettings: pane => settingsAt(pane), onShow: () => requestBackgroundSync(), onHide: () => requestBackgroundSync() }))
+const openWorlds = () => !featureOn('worlds') ? Promise.resolve(null) : (worldsBoard ??= import('./worlds-view.js').then(({ worldsView }) => worldsView({ api: api as AppPreloadApi, root: $('#worlds-view'), sidebarButton: $('#sidebar-worlds'), onError: error, onOpenSettings: pane => settingsAt(pane), onShow: onBoardModeShow, onHide: onBoardModeHide }))
   .catch((e: unknown) => { worldsBoard = null; error(`Worlds couldn’t open: ${errorMessage(e)}`); return null; }));
 const hideWorlds = () => { void worldsBoard?.then(view => view?.hide()); };
 let gameBoard: Promise<GameViewController | null> | null = null;
-const openGame = () => !featureOn('game') ? Promise.resolve(null) : (gameBoard ??= import('./game-view.js').then(({ gameView }) => gameView({ api: api as AppPreloadApi, root: $('#game-view'), sidebarButton: $('#sidebar-game'), onError: error, onShow: () => requestBackgroundSync(), onHide: () => requestBackgroundSync() }))
+const openGame = () => !featureOn('game') ? Promise.resolve(null) : (gameBoard ??= import('./game-view.js').then(({ gameView }) => gameView({ api: api as AppPreloadApi, root: $('#game-view'), sidebarButton: $('#sidebar-game'), onError: error, onShow: onBoardModeShow, onHide: onBoardModeHide }))
   .catch((e: unknown) => { gameBoard = null; error(`Games couldn’t open: ${errorMessage(e)}`); return null; }));
 const hideGame = () => { void gameBoard?.then(view => view?.hide()); };
 // Runs (docs/tracker-plan.md, stage 3): the experiments Fairy ran, by project, in the same place, loaded the first time.
 let runsBoard: Promise<{ hide: () => void; toggle: () => void; show?: () => void; open: (folder: string, id: string) => void } | null> | null = null;
 const openRuns = () => runsBoard ??= import('./runs-view.js').then(({ runsView }) => runsView({ api: api as AppPreloadApi, root: $('#runs-view'), sidebarButton: $('#sidebar-runs'),
-  onOpenChat: id => { hideRuns(); void openChat(id).catch((e: unknown) => error(errorMessage(e))); }, onError: error, onShow: () => requestBackgroundSync(), onHide: () => requestBackgroundSync() }))
+  onOpenChat: id => { hideRuns(); void openChat(id).catch((e: unknown) => error(errorMessage(e))); }, onError: error, onShow: onBoardModeShow, onHide: onBoardModeHide }))
   .catch((e: unknown) => { runsBoard = null; error(`Experiments couldn’t open: ${errorMessage(e)}`); return null; });
 const openPlugins = () => pluginsBoard ??= import('./plugins-view.js').then(({ pluginsView }) => pluginsView({
   api,
@@ -3470,8 +3613,8 @@ const openPlugins = () => pluginsBoard ??= import('./plugins-view.js').then(({ p
   onOpenSettings: pane => settingsAt(pane),
   onOpenMusic: () => $('#music-button').click(),
   onIntegrationsChanged: () => { void googleAccountSettings.refresh(); void calendarSettings.refresh(); void gmailSettings.refresh(); void driveSettings.refresh(); void filesSettings.refresh(); void automationSettings.render(); },
-  onShow: () => requestBackgroundSync(),
-  onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
 })).catch((e: unknown) => { pluginsBoard = null; error(`Plugins couldn’t open: ${errorMessage(e)}`); return null; });
 const openUsage = () => usageBoard ??= import('./usage-view.js').then(({ usageView }) => usageView({
   api,
@@ -3479,16 +3622,16 @@ const openUsage = () => usageBoard ??= import('./usage-view.js').then(({ usageVi
   sidebarButton: $('#sidebar-usage'),
   onOpenChat: id => { hideUsage(); void openChat(id).catch((e: unknown) => error(errorMessage(e))); },
   onError: error,
-  onShow: () => requestBackgroundSync(),
-  onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
 })).catch((e: unknown) => { usageBoard = null; error(`Usage couldn’t open: ${errorMessage(e)}`); return null; });
 const openPricing = () => pricingBoard ??= import('./pricing-view.js').then(({ pricingView }) => pricingView({
   api,
   root: $('#pricing-view'),
   sidebarButton: $('#sidebar-pricing'),
   getState: () => state,
-  onShow: () => requestBackgroundSync(),
-  onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
 })).catch((e: unknown) => { pricingBoard = null; error(`Pricing couldn’t open: ${errorMessage(e)}`); return null; });
 const openNeutrino = () => neutrinoBoard ??= import('./neutrino-view.js').then(({ neutrinoView }) => neutrinoView({
   api,
@@ -3496,9 +3639,40 @@ const openNeutrino = () => neutrinoBoard ??= import('./neutrino-view.js').then((
   onOpenWork: (next, said) => { hideNeutrino(); showSession(next as unknown as AppState); sidePane.show('git'); $('#message').focus(); if (said) status(said); },
   onDraft: text => { hideNeutrino(); setDraft(text); $('#message').focus(); status('Ready to send: change the question if you like, then press Return'); },
   onError: error,
-  onShow: () => requestBackgroundSync(),
-  onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
 })).catch((e: unknown) => { neutrinoBoard = null; error(`Neutrino couldn’t open: ${errorMessage(e)}`); return null; });
+const openGraviton = () => gravitonBoard ??= import('./graviton-view.js').then(({ gravitonView }) => gravitonView({
+  api,
+  root: $('#graviton-view'),
+  onOpenTerminal: command => {
+    hideGraviton();
+    sidePane.show('terminal');
+    void terminalView.type(command.endsWith('\n') ? command : `${command}\n`).then(sent => {
+      if (!sent) { navigator.clipboard?.writeText(command).catch(() => {}); status('Terminal opened; copied command to clipboard.'); }
+    });
+  },
+  onDraft: text => { hideGraviton(); setDraft(text); $('#message').focus(); status('Ready to send: change the question if you like, then press Return'); },
+  onError: error,
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
+})).catch((e: unknown) => { gravitonBoard = null; error(`Graviton couldn’t open: ${errorMessage(e)}`); return null; });
+const openStratus = () => stratusBoard ??= import('./stratus-view.js').then(({ stratusView }) => stratusView({
+  api,
+  root: $('#stratus-view'),
+  onDraft: text => { hideStratus(); setDraft(text); $('#message').focus(); status('Ready to send: change the question if you like, then press Return'); },
+  onError: error,
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
+})).catch((e: unknown) => { stratusBoard = null; error(`Stratus couldn’t open: ${errorMessage(e)}`); return null; });
+const openNexus = () => nexusBoard ??= import('./nexus-view.js').then(({ nexusView }) => nexusView({
+  api,
+  root: $('#nexus-view'),
+  onDraft: text => { hideNexus(); setDraft(text); $('#message').focus(); status('Ready to send: change the question if you like, then press Return'); },
+  onError: error,
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
+})).catch((e: unknown) => { nexusBoard = null; error(`Nexus couldn’t open: ${errorMessage(e)}`); return null; });
 const hideRuns = () => { void runsBoard?.then(view => view?.hide()); hideGoals(); };
 // Goals (docs/goals-board-plan.md): the board, in the chat's place as Experiments is. Hidden with Experiments, so every
 // place that hides one hides the other.
@@ -3508,7 +3682,7 @@ const openGoals = () => goalsBoard ??= import('./goals-view.js').then(({ goalsVi
   chats: () => (state.sessions?.sessions || []).map(({ id, title }) => ({ id, title: title ?? id })),
   onOpenChat: id => { hideGoals(); void openChat(id).catch((e: unknown) => error(errorMessage(e))); },
   onOpenRun: (folder, id) => { hideGoals(); void openRuns().then(view => view?.open(folder ?? '', id)); },
-  onError: error, onShow: () => requestBackgroundSync(), onHide: () => requestBackgroundSync() }))
+  onError: error, onShow: onBoardModeShow, onHide: onBoardModeHide }))
   .catch((e: unknown) => { goalsBoard = null; error(`Goals couldn’t open: ${errorMessage(e)}`); return null; });
 const openBoards = () => boardsBoard ??= import('./boards-view.js').then(({ boardsView }) => boardsView({
   api,
@@ -3520,8 +3694,8 @@ const openBoards = () => boardsBoard ??= import('./boards-view.js').then(({ boar
     const seq = art?.versions?.at(-1)?.seq;
     sidePane.show('artifacts', seq ? { artifact: docId, seq } : { artifact: docId });
   },
-  onShow: () => requestBackgroundSync(),
-  onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
 })).catch((e: unknown) => { boardsBoard = null; error(`Boards couldn’t open: ${errorMessage(e)}`); return null; });
 const openAnalytics = () => !featureOn('analytics') ? Promise.resolve(null) : (analyticsBoard ??= import('./analytics-view.js').then(({ analyticsView }) => analyticsView({
   api: api as unknown as AnalyticsApi,
@@ -3529,26 +3703,26 @@ const openAnalytics = () => !featureOn('analytics') ? Promise.resolve(null) : (a
   sidebarButton: $('#sidebar-analytics'),
   onPage: artifact => { if (artifact?.id) sidePane.show('artifacts', { artifact: artifact.id, seq: artifact.seq }); },
   onError: error,
-  onShow: () => requestBackgroundSync(),
-  onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
 })).catch((e: unknown) => { analyticsBoard = null; error(`Analytics couldn’t open: ${errorMessage(e)}`); return null; }));
 const openDesign = () => (designBoard ??= import('./design-view.js').then(({ designView }) => designView({
   api,
   root: $('#design-view'),
   sidebarButton: $('#sidebar-design'),
   onError: error,
-  onShow: () => requestBackgroundSync(),
-  onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
 })).catch((e: unknown) => { designBoard = null; error(`Design Mode couldn’t open: ${errorMessage(e)}`); return null; }));
 const openAcademy = () => !featureOn('academy') ? Promise.resolve(null) : (academyBoard ??= import('./academy-view.js').then(({ academyView }) => academyView({
   api: api as unknown as AcademyApi,
   root: $('#academy-view'),
   sidebarButton: $('#sidebar-academy'),
   onError: error,
-  onShow: () => requestBackgroundSync(),
-  onHide: () => requestBackgroundSync(),
+  onShow: onBoardModeShow,
+  onHide: onBoardModeHide,
 })).catch((e: unknown) => { academyBoard = null; error(`Academy couldn’t open: ${errorMessage(e)}`); return null; }));
-function hideGoals() { void goalsBoard?.then(view => view?.hide()); hidePlugins(); hideBoards(); hideDesign(); hideWorlds(); hideGame(); hideUsage(); hidePricing(); hideAnalytics(); hideAcademy(); hideNeutrino(); }
+function hideGoals() { void goalsBoard?.then(view => view?.hide()); hidePlugins(); hideBoards(); hideDesign(); hideWorlds(); hideGame(); hideUsage(); hidePricing(); hideAnalytics(); hideAcademy(); hideNeutrino(); hideGraviton(); hideStratus(); hideNexus(); }
 const openRunCitation = (id: string) => { const folder = state.sessions?.work?.path; if (!folder || !api?.runsList) return; hideOtherBoards(); hidePlugins(); hideUsage(); void openRuns().then(view => view?.open(folder, id)); };
 // A new investigation's form, filled in from a notebook's report or by a chat (stage 8.10): nothing is made until you press Create.
 const draftInvestigation = (seed: unknown) => { if (!api?.research) return; hideOtherBoards(); hidePlugins(); hideUsage(); void openResearch().then(view => view?.draft(seed as ResearchDraftInput | undefined)); };
@@ -3585,7 +3759,7 @@ $('#sidebar-design').onclick = () => { if (api?.design) { hideOtherBoards(); hid
 $('#sidebar-analytics').hidden = !featureOn('analytics');
 $('#sidebar-analytics').disabled = !api?.analytics;
 $('#sidebar-analytics').onclick = () => { if (api?.analytics) { hideOtherBoards(); hidePlugins(); hideUsage(); void openAnalytics().then(view => view?.toggle?.()); } };
-const hideOtherBoards = () => { hideNotebooks(); hideAcademy(); hideResearch(); hideDiffusion(); hideWorlds(); hideGame(); hideBoards(); hideDesign(); hidePricing(); hideAnalytics(); hideNeutrino(); void runsBoard?.then(view => view?.hide()); void goalsBoard?.then(view => view?.hide()); };
+const hideOtherBoards = () => { hideNotebooks(); hideAcademy(); hideResearch(); hideDiffusion(); hideWorlds(); hideGame(); hideBoards(); hideDesign(); hidePricing(); hideAnalytics(); hideNeutrino(); hideGraviton(); hideStratus(); hideNexus(); void runsBoard?.then(view => view?.hide()); void goalsBoard?.then(view => view?.hide()); };
 $('#sidebar-usage').disabled = !api?.tokenUsage;
 $('#sidebar-usage').onclick = () => { if (api?.tokenUsage) { hideOtherBoards(); hidePlugins(); void openUsage().then(view => view?.toggle?.()); } };
 $('#sidebar-plugins').onclick = () => { hideOtherBoards(); hideUsage(); void openPlugins().then(view => view?.toggle?.()); };
@@ -3612,6 +3786,7 @@ const jumpToWorkspace = (target: string) => {
   else if (target === 'usage' && api?.tokenUsage) void openUsage().then(v => v?.show?.() ?? v?.toggle?.());
   else if (target === 'pricing') void openPricing().then(v => v?.show?.() ?? v?.toggle?.());
   else if (target === 'neutrino') void openNeutrino().then(v => v?.show?.() ?? v?.toggle?.());
+  else if (target === 'graviton') void openGraviton().then(v => v?.show?.() ?? v?.toggle?.());
   else if (target === 'pages') sidePane.show('artifacts');
 };
 const openSetupWizard = async (stepId?: string) => {
@@ -3823,19 +3998,19 @@ function setSpriteHovered(hovered: boolean) {
   }
 }
 let isDraggingWindow = false;
-let roamingEnabled=true, walkController: WalkingAnimation | undefined;
-let cursorTrackingEnabled=true;
-try{cursorTrackingEnabled=localStorage.getItem('fairy-cursor-tracking')!=='off';}catch{}
+let roamingEnabled=false, walkController: WalkingAnimation | undefined;
+let cursorTrackingEnabled=false;
+try{cursorTrackingEnabled=localStorage.getItem('fairy-cursor-tracking')==='on';}catch{}
 $('#cursor-tracking-enabled').checked=cursorTrackingEnabled;
 $('#cursor-tracking-enabled').onchange=()=>{cursorTrackingEnabled=$('#cursor-tracking-enabled').checked;try{localStorage.setItem('fairy-cursor-tracking',cursorTrackingEnabled?'on':'off');}catch{}if(avatar){avatar.spriteAvatar.cursorTrackingEnabled=cursorTrackingEnabled;avatar.spriteAvatar.cursorSampler?.cancel();avatar.spriteAvatar.cursorGaze.reset();}};
-let reactionsEnabled=true;
-try{reactionsEnabled=localStorage.getItem('fairy-conversation-reactions')!=='off';}catch{}
+let reactionsEnabled=false;
+try{reactionsEnabled=localStorage.getItem('fairy-conversation-reactions')==='on';}catch{}
 $('#conversation-reactions-enabled').checked=reactionsEnabled;
 $('#conversation-reactions-enabled').onchange=()=>{reactionsEnabled=$('#conversation-reactions-enabled').checked;try{localStorage.setItem('fairy-conversation-reactions',reactionsEnabled?'on':'off');}catch{}if(avatar){avatar.spriteAvatar.reactionsEnabled=reactionsEnabled;if(!reactionsEnabled)avatar.spriteAvatar.reaction.stop();}};
-let companionAnimationsEnabled=true;
-try{companionAnimationsEnabled=localStorage.getItem('fairy-companion-animations')!=='off';}catch{}
+let companionAnimationsEnabled=false;
+try{companionAnimationsEnabled=localStorage.getItem('fairy-companion-animations')==='on';}catch{}
 $('#companion-animations-enabled').checked=companionAnimationsEnabled;
-$('#companion-animations-enabled').onchange=()=>{companionAnimationsEnabled=$('#companion-animations-enabled').checked;try{localStorage.setItem('fairy-companion-animations',companionAnimationsEnabled?'on':'off');}catch{}if(avatar){avatar.spriteAvatar.animationsEnabled=companionAnimationsEnabled;if(!companionAnimationsEnabled)avatar.spriteAvatar.stopAnimations();}playbackIndicator.reset();requestBackgroundSync();};
+$('#companion-animations-enabled').onchange=()=>{companionAnimationsEnabled=$('#companion-animations-enabled').checked;try{localStorage.setItem('fairy-companion-animations',companionAnimationsEnabled?'on':'off');}catch{}if(avatar){avatar.spriteAvatar.animationsEnabled=companionAnimationsEnabled;if(!companionAnimationsEnabled)avatar.spriteAvatar.stopAnimations();avatar.setPower(effectiveAvatarPower(ambient.power));}playbackIndicator.reset();requestBackgroundSync();};
 function companionAllowed(preview=false,allowFollowups=false){
  return Boolean(initialized && avatar?.mode==='sprite' && ambient.awake && !ambient.paused && ambient.power?.optional!==false && !document.hidden
   && !busy && !recorder && !audio && !handsFree.detector?.started && !handsFree.processing && (!voiceGate.engaged || allowFollowups)
@@ -3849,7 +4024,7 @@ function previewAnimation(kind: string){
  if(!avatar?.spriteAvatar.previewAnimation(kind))status('Animation paused · finish the current interaction or check motion/power settings');
 }
 $('#preview-animation').onclick=()=>previewAnimation($('#animation-preview').value);
-try{roamingEnabled=localStorage.getItem('fairy-roaming')!=='off';}catch{}
+try{roamingEnabled=localStorage.getItem('fairy-roaming')==='on';}catch{}
 const reducedWalking=matchMedia('(prefers-reduced-motion: reduce)');
 $('#roaming-enabled').checked=roamingEnabled;
 $('#roaming-enabled').onchange=()=>{roamingEnabled=$('#roaming-enabled').checked;try{localStorage.setItem('fairy-roaming',roamingEnabled?'on':'off');}catch{}if(!roamingEnabled)walkController?.cancel();};
@@ -4362,7 +4537,7 @@ async function init() {
   if (api) {
     state = await api.state();
     startupState = Math.round(performance.now());
-    pagesPane.update(state.artifacts ?? { items: [] }, () => {}); if (state.sessions) sessionList.update(state.sessions); syncWorkSession(); agentSwarmView.syncSession(); sidePane.restore(state.sessions?.pane);
+    pagesPane.update(state.artifacts ?? { items: [] }, () => {}); if (state.sessions) sessionList.update(state.sessions); syncWorkSession(); agentSwarmView.syncSession(); sidePane.restore(state.sessions?.pane); sessionOverview?.sync(); void sessionOverview?.refreshGit();
     // First launch after the Fairy rebrand: keep today's companion as a profile, then switch.
     const rebrand = await api.rebrandProfiles?.({ avatar: currentAvatarChoice, animations: currentAnimations() }).catch(() => null);
     if (rebrand) { state = { ...state, ...rebrand.state }; await applyProfileLocal(rebrand.profile); }
@@ -4391,11 +4566,11 @@ async function init() {
     unsubscribeMicToggle = api.onMicToggle?.(() => toggleHandsFree(undefined, true));
     unsubscribeSizeToggle = api.onSizeToggle?.(toggleFloatingSize);
     ambient = state.awareness ?? ambient;
-    avatar?.setPower(ambient.power); avatar?.setAwake(ambient.awake); syncUnseen();
+    avatar?.setPower(effectiveAvatarPower(ambient.power)); avatar?.setAwake(ambient.awake); syncUnseen();
     api.onAwareness(value => {
       const previousPower = ambient.power; ambient = value; syncUnseen();
       if(!value.awake || value.paused || value.power?.optional===false)walkController?.cancel();
-      avatar?.setPower(value.power); avatar?.setAwake(value.awake);
+      avatar?.setPower(effectiveAvatarPower(value.power)); avatar?.setAwake(value.awake);
       if(previousPower?.level!==value.power?.level){
         conversationTimer.configure(Number(state.settings.proactiveMinutes) * (value.power?.ideaMultiplier || 1));
         conversationTimer.defer(); playbackIndicator.next=Date.now()+(value.power?.playbackMs||15000);

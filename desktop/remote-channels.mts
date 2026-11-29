@@ -72,7 +72,7 @@ export const REMOTE: readonly string[] = Object.freeze([
   // /fork (a copy of the chat on screen) and /btw (a side question beside it, never kept).
   'session-fork', 'btw', 'model-fanout', 'session-snooze', 'session-history-page', 'turn-item-hydrate', 'resource-monitor-state', 'failed-recordings-list', 'failed-recording-retry', 'failed-recording-delete',
   // Away 5: work sessions, started only in a folder already worked in (as from the phone).
-  'session-new-work', 'session-to-work', 'scratch-state', 'scratch-trim', 'session-directory', 'session-message', 'work-answer', 'work-isolate', 'work-permission', 'work-rewind', 'work-checkpoint-list', 'work-checkpoint-diff', 'work-checkpoint-fork', 'secret-requests-list', 'secret-request-revoke', 'limit-recovery-state', 'limit-recovery-cancel', 'worktree-gc', 'chat-rewind', 'a2ui-update-data', 'a2ui-to-page', 'a2ui-action', 'boards-list', 'boards-get', 'boards-create', 'boards-save', 'boards-rename', 'boards-delete', 'boards-ask', 'work-send', 'work-stop', 'work-stop-helper', 'work-message-helper', 'side-proposal-start', 'side-proposal-dismiss',
+  'session-new-work', 'session-to-work', 'work-create-project', 'work-clone-repo', 'scratch-state', 'scratch-trim', 'session-directory', 'session-message', 'work-answer', 'work-isolate', 'work-permission', 'work-rewind', 'work-checkpoint-list', 'work-checkpoint-diff', 'work-checkpoint-fork', 'secret-requests-list', 'secret-request-revoke', 'limit-recovery-state', 'limit-recovery-cancel', 'worktree-gc', 'chat-rewind', 'a2ui-update-data', 'a2ui-to-page', 'a2ui-action', 'boards-list', 'boards-get', 'boards-create', 'boards-save', 'boards-rename', 'boards-delete', 'boards-ask', 'work-send', 'work-stop', 'work-stop-helper', 'work-message-helper', 'side-proposal-start', 'side-proposal-dismiss',
   // Antigravity-style parallel agent swarm mode (agent-swarm.mjs): deploy, monitor, steer, and 3-way merge agents from either Mac.
   'agent-swarm-state', 'agent-swarm-plan', 'agent-swarm-deploy', 'agent-swarm-add', 'agent-swarm-message', 'agent-swarm-stop', 'agent-swarm-diff', 'agent-swarm-merge', 'agent-swarm-discard',
   // A terminal on the other Mac, opened with Touch ID; what's typed goes in order, one request at a time (face-window.mjs).
@@ -99,6 +99,11 @@ export const REMOTE: readonly string[] = Object.freeze([
   'neutrino-pr-note', 'neutrino-pr-resolve-note', 'neutrino-pr-merge', 'neutrino-run', 'neutrino-ci-log',
   'neutrino-run-start', 'neutrino-run-rerun', 'neutrino-run-cancel', 'neutrino-job-approve', 'neutrino-workflows',
   'neutrino-rules', 'neutrino-vault', 'neutrino-mirror-now', 'neutrino-create-repo', 'neutrino-backup',
+  'neutrino-call-read', 'neutrino-call-write',
+  // Graviton (graviton.mjs): container/VM daemon control across local Mac and paired remote Macs.
+  'graviton-hosts', 'graviton-read', 'graviton-write', 'graviton-compose',
+  // Nexus (nexus-pane.mjs): cluster Fleet, Silicon, Jobs, Inference, Artifacts, and Alerts.
+  'nexus-read', 'nexus-write',
   // Git & GitHub panes: reading repository status, history, branches, diffs, and GitHub inbox/repos on the other Mac;
   // writes (commit, push, open PR, merge, branch/stash switches) ask Touch ID except local staging and fetch.
   'folder-project-stats', 'git-status', 'git-diff', 'git-stage', 'git-unstage', 'git-commit', 'git-pr-status', 'git-overview', 'git-log',
@@ -153,10 +158,17 @@ export const LOCAL: readonly string[] = Object.freeze([
   'artifacts-import-antigravity',
   // ChatGPT (Codex) artifacts/PDFs: imports from both the mini and this MacBook.
   'artifacts-import-codex',
+  // Antigravity & ChatGPT Codex session/chat imports run locally on whichever Mac triggers them (and sync MacBook -> mini).
+  'antigravity-import',
+  'codex-import',
   // Boards local file dialogs run directly on whichever Mac triggers Export, Add image, or Open board file.
   'boards-export-file', 'boards-import-image', 'boards-open-file',
   // Vorssaint Mac Utilities runs locally on whichever Mac displays Settings.
   'vorssaint-status', 'vorssaint-action',
+  // Stratus Google Cloud runs locally via stratus CLI + gcloud credentials on whichever Mac displays the window.
+  'stratus-read', 'stratus-write',
+  // First-party app MCP installer, updater & stdio health probe run locally on whichever Mac displays Plugins.
+  'mcp-app-check', 'mcp-app-install',
 ]);
 
 export const OTHER: readonly string[] = Object.freeze([
@@ -186,7 +198,7 @@ export const MINI_ONLY: readonly string[] = Object.freeze([
   'meeting-state', 'meeting-stop', 'meeting-summary-dismiss', 'notes-folder', 'notes-refresh', 'phone-forget',
   'phone-link-forget', 'phone-link-google', 'phone-link-keep-awake', 'phone-link-pair', 'phone-link-pair-mac',
   'phone-link-set', 'phone-link-state', 'phone-pair', 'phone-set', 'phone-state', 'pin', 'preview-detect',
-  'preview-playback-ok', 'preview-start', 'preview-state', 'preview-stop', 'work-folder-choose', 'work-folder-clear',
+  'preview-playback-ok', 'preview-start', 'preview-state', 'preview-stop', 'work-folder-choose', 'work-folder-clear', 'work-pick-native-folder',
   'push-key-choose', 'push-key-remove', 'push-state', 'push-test', 'quick-heard', 'quiz-auto', 'quiz-enable',
   'quiz-target-clear', 'quiz-ui-blocked', 'rebrand-profiles', 'save-profile', 'save-settings', 'screen-settings',
   'set-muted', 'singing-status', 'skill-remove', 'skill-save', 'spotify-connect', 'spotify-disconnect',
@@ -218,7 +230,7 @@ export const READS: readonly string[] = Object.freeze(['btw', 'state', 'speak', 
   // Neutrino read queries don't touch chat state.
   'neutrino-status', 'neutrino-inbox', 'neutrino-repos', 'neutrino-repo', 'neutrino-commits', 'neutrino-commit',
   'neutrino-commit-file-diff', 'neutrino-pr', 'neutrino-pr-diff', 'neutrino-run', 'neutrino-ci-log', 'neutrino-workflows',
-  'neutrino-rules', 'neutrino-vault',
+  'neutrino-rules', 'neutrino-vault', 'neutrino-call-read', 'graviton-hosts', 'graviton-read', 'nexus-read',
   // Git & GitHub read queries don't touch chat state.
   'folder-project-stats', 'git-status', 'git-diff', 'git-pr-status', 'git-overview', 'git-log', 'git-commit-detail', 'git-path-of',
   'git-commit-file-diff', 'git-compare', 'git-history-note', 'git-compare-file-diff', 'git-activity',
@@ -278,6 +290,10 @@ export const NEEDS_APPROVAL: Readonly<Record<string, ApprovalPredicate>> = Objec
   'neutrino-mirror-now': () => true,
   'neutrino-create-repo': () => true,
   'neutrino-backup': () => true,
+  'neutrino-call-write': () => true,
+  'graviton-write': () => true,
+  'graviton-compose': args => args?.[1] !== 'ps' && args?.[1] !== 'logs',
+  'nexus-write': () => true,
   'git-commit': () => true,
   'git-push': () => true,
   'git-open-pr': () => true,
@@ -365,6 +381,11 @@ const LONG = new Set(['btw', 'chat', 'speak', 'eval-save', 'evals-run', 'benchma
   'neutrino-pr-note', 'neutrino-pr-resolve-note', 'neutrino-pr-merge', 'neutrino-run', 'neutrino-ci-log',
   'neutrino-run-start', 'neutrino-run-rerun', 'neutrino-run-cancel', 'neutrino-job-approve', 'neutrino-workflows',
   'neutrino-rules', 'neutrino-vault', 'neutrino-mirror-now', 'neutrino-create-repo', 'neutrino-backup',
+  'neutrino-call-read', 'neutrino-call-write',
+  // Graviton (graviton.mjs): container/VM daemon control across local Mac and paired remote Macs.
+  'graviton-hosts', 'graviton-read', 'graviton-write', 'graviton-compose',
+  // Nexus (nexus-pane.mjs): cluster Fleet, Silicon, Jobs, Inference, Artifacts, and Alerts.
+  'nexus-read', 'nexus-write',
   // Git network/long calls and GitHub CLI queries.
   'git-commit', 'git-push', 'git-open-pr', 'git-act', 'git-merge', 'git-walkthrough', 'git-pr-status', 'git-overview', 'model-fanout',
   'github-repos', 'github-repo', 'github-commit', 'github-activity', 'github-inbox', 'github-pr', 'github-pr-diff', 'github-commits',

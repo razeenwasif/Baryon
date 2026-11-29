@@ -1,12 +1,15 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   collectWorkFolders,
+  createGitProject,
   discoverGitRepos,
   listLocalWorkDir,
+  normalizeGitCloneTarget,
+  normalizeProjectName,
   validateRemoteWorkFolder,
 } from '../desktop/work-folders.mjs';
 import {
@@ -198,4 +201,33 @@ test('work-folder-picker pure helpers rank, group, and breadcrumb paths accurate
     { label: 'Applications', path: '/Users/u/Github/Applications' },
     { label: 'flux', path: '/Users/u/Github/Applications/flux' },
   ]);
+});
+
+test('normalizeProjectName, normalizeGitCloneTarget, and createGitProject initialize valid git repos safely', async t => {
+  const home = makeTempHome(t);
+  const githubRoot = join(home, 'Github');
+  mkdirSync(githubRoot, { recursive: true });
+
+  assert.equal(normalizeProjectName('  baryon-app  '), 'baryon-app');
+  assert.throws(() => normalizeProjectName('../escape'));
+  assert.throws(() => normalizeProjectName('.hidden'));
+  assert.throws(() => normalizeProjectName('a/b'));
+
+  assert.deepEqual(normalizeGitCloneTarget('razeenwasif/Baryon-Pro', 'github'), {
+    url: 'https://github.com/razeenwasif/Baryon-Pro.git',
+    repoName: 'Baryon-Pro',
+    ownerRepo: 'razeenwasif/Baryon-Pro',
+  });
+  assert.deepEqual(normalizeGitCloneTarget('https://github.com/org/demo.git', 'url'), {
+    url: 'https://github.com/org/demo.git',
+    repoName: 'demo',
+  });
+  assert.throws(() => normalizeGitCloneTarget('--upload-pack=evil', 'url'));
+  assert.throws(() => normalizeGitCloneTarget('invalid-slug', 'github'));
+
+  const created = await createGitProject({ name: 'new-agent', parentDir: githubRoot, home });
+  assert.equal(created.ok, true);
+  assert.equal(created.path, join(githubRoot, 'new-agent'));
+  assert.equal(existsSync(join(created.path, '.git')), true);
+  await assert.rejects(() => createGitProject({ name: 'new-agent', parentDir: githubRoot, home }), /already exists/);
 });

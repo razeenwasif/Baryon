@@ -28,6 +28,7 @@ body.docking-out #eye{transform:translateY(-96px) scale(.32);opacity:0;transitio
 #floating-ui #floating-controls.radial-menu{position:absolute}
 #floating-status{position:absolute}
 @media (prefers-reduced-motion:reduce){#eye,.thinking,body.bloom-in #eye{animation:none!important}body.dock-hover #eye,body.docking-out #eye{transform:none!important;transition:opacity 150ms ease!important}}
+html.bg-anim-off .eye,html.bg-anim-off .eye::before,html.bg-anim-off .eye::after,html.bg-anim-off #eye,html.bg-anim-off .thinking{animation:none!important}
 /* The line icons' strokes, from meeting.css, which this page doesn't load. */
 .line-icon{width:18px;height:18px;display:block;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #floating-controls .icon-button{display:inline-grid;place-items:center;color:#fff}

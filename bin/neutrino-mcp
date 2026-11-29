@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+import { startNeutrinoMcpServer } from '../build-ts/desktop/neutrino-mcp.mjs';
+
+const args = process.argv.slice(2);
+const serverIdx = args.indexOf('--server');
+const serverHost = serverIdx >= 0 && args[serverIdx + 1] ? args[serverIdx + 1] : undefined;
+const server = startNeutrinoMcpServer({ ...(serverHost ? { server: serverHost } : {}) });
+await server.closed;

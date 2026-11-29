@@ -18,6 +18,7 @@ import { Avatar } from './avatar.js';
 import { CursorSampler } from './cursor-tracking.js';
 import { WalkingAnimation } from './walking-animation.js';
 import type { FairyWalkingState } from './fairy-avatar.js';
+import { BG_ANIM_KEY, loadBgAnimOff } from './bg-animations.js';
 
 type CompanionMode = 'chat' | 'task';
 type CompanionMood = 'idle' | 'listening' | 'speaking';
@@ -152,6 +153,21 @@ const eyeAvatar = ((): Avatar | null => {
     return avatar;
   } catch (error) { console.warn('The animated eye couldn’t start:', errorMessage(error)); return null; }
 })();
+function syncCompanionAnimations(): void {
+  let companionOn = false;
+  try { companionOn = localStorage.getItem('fairy-companion-animations') === 'on'; } catch {}
+  const off = loadBgAnimOff() && !companionOn;
+  document.documentElement.classList.toggle('bg-anim-off', off);
+  if (eyeAvatar) {
+    eyeAvatar.spriteAvatar.animationsEnabled = companionOn;
+    if (!companionOn) eyeAvatar.spriteAvatar.stopAnimations();
+    eyeAvatar.setPower(off ? { fps: 0, optional: false } : { fps: 30, optional: true });
+  }
+}
+syncCompanionAnimations();
+window.addEventListener('storage', event => {
+  if (!event.key || event.key === BG_ANIM_KEY || event.key === 'fairy-companion-animations') syncCompanionAnimations();
+});
 const ACTIVITY: Record<CompanionMood, string> = { idle: 'idle', listening: 'thinking', speaking: 'speaking' };
 function mood(value: CompanionMood): void { clearTimeout(quietTimer); eye.dataset.mood = value; eyeAvatar?.setActivity(ACTIVITY[value] || 'idle'); }
 
@@ -384,7 +400,7 @@ for (const [id, decision] of [['#approval-allow', 'allow'], ['#approval-deny', '
 
 // Her gaze follows the pointer, and now and then (Settings → Occasional walks) she strolls along the bottom of the
 // screen, as floating Fairy did. A face's companion stays put: its window is this Mac's to move.
-const roaming = (): boolean => { try { return localStorage.getItem('fairy-roaming') !== 'off'; } catch { return true; } };
+const roaming = (): boolean => { try { return localStorage.getItem('fairy-roaming') === 'on'; } catch { return false; } };
 let walker: WalkingAnimation | null = null;
 if (eyeAvatar) {
   const sprite = eyeAvatar.spriteAvatar;

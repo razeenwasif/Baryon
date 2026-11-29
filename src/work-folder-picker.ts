@@ -1,5 +1,6 @@
-// Obsidian Work Folder Picker modal: searches all recent work folders & discovered Git repositories on the
-// mini, and includes an interactive SSH directory browser (`Browse mini (SSH)`) for picking any project folder.
+// T3-inspired command-palette modal for starting or converting a work session:
+// Sources menu (New project, Local folder, SSH Host, Git URL, GitHub repository, plus Recent folders)
+// and fast keyboard-driven Local/SSH directory browser.
 
 export interface WorkFolderItem {
   path: string;
@@ -33,14 +34,18 @@ export interface SshDirListing {
   via?: string;
   home?: string;
   path?: string;
-  parent?: string;
+  parent?: string | null;
   canWorkHere?: boolean;
   isRepo?: boolean;
+  error?: string;
   entries?: SshDirEntry[];
 }
 
 export interface WorkFolderPickerApi {
   miniBrowseDir?: (options?: { path?: string; host?: string; showHidden?: boolean }) => Promise<SshDirListing | null | undefined>;
+  workCreateProject?: (options?: { name: string; parentDir?: string }) => Promise<{ ok?: boolean; path?: string } | null | undefined>;
+  workCloneRepo?: (options?: { target: string; kind?: 'url' | 'github'; parentDir?: string; name?: string }) => Promise<{ ok?: boolean; path?: string } | null | undefined>;
+  workPickNativeFolder?: (options?: { defaultPath?: string }) => Promise<string | null | undefined>;
   state?: () => Promise<{ workFolders?: WorkFolderItem[] } | null | undefined>;
 }
 
@@ -49,7 +54,7 @@ export interface CreateWorkFolderPickerOptions {
   onError?: (message: string) => void;
 }
 
-export type WorkFolderPickerTab = 'repos' | 'ssh';
+export type WorkFolderPickerTab = 'sources' | 'browse' | 'ssh-host' | 'repos' | 'ssh' | 'new-project' | 'git-url' | 'github';
 
 export interface PickWorkFolderOptions {
   title?: string;
@@ -57,6 +62,7 @@ export interface PickWorkFolderOptions {
   initialFolders?: WorkFolderItem[];
   allowScratch?: boolean;
   initialTab?: WorkFolderPickerTab | string;
+  isRemote?: boolean;
 }
 
 export interface WorkFolderPicker {
@@ -69,10 +75,13 @@ interface ScoredWorkFolder {
   name: string;
 }
 
-interface RenderedFlatItems {
-  unified: WorkFolderItem[] | null;
-  recent: WorkFolderItem[];
-  repos: WorkFolderItem[];
+type PickerView = 'sources' | 'browse' | 'new-project' | 'git-url' | 'github';
+
+interface SourceOption {
+  id: 'new-project' | 'browse' | 'ssh-host' | 'git-url' | 'github';
+  title: string;
+  subtitle: string;
+  icon: string;
 }
 
 function errorMessage(err: unknown): string {
@@ -162,8 +171,57 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   return node;
 };
 
-const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3l1.4 1.5H13A1.5 1.5 0 0 1 14.5 5v7A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V3.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>';
-const REPO_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="5" cy="4" r="1.5" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="6" r="1.5" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="12" r="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M5 5.5v5M5 9.2c0-1.5 6-.9 6-1.7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
+function abbreviateHome(fullPath: string, home = ''): string {
+  const clean = String(fullPath || '').replace(/\/+$/, '');
+  if (!clean) return '~/';
+  const cleanHome = String(home || '').replace(/\/+$/, '');
+  if (cleanHome && (clean === cleanHome || clean.startsWith(`${cleanHome}/`))) {
+    const tail = clean.slice(cleanHome.length).replace(/^\/+/, '');
+    return tail ? `~/${tail}/` : '~/';
+  }
+  const match = clean.match(/^\/Users\/[^/]+(?:\/(.*))?$/);
+  if (match) return match[1] ? `~/${match[1]}/` : '~/';
+  return `${clean}/`;
+}
+
+function inferHomeAndParent(folders: WorkFolderItem[]): { home: string; parent: string } {
+  for (const item of folders) {
+    const match = item.path.match(/^(\/Users\/[^/]+)/);
+    if (match) {
+      const home = match[1];
+      const github = folders.find(f => f.path.startsWith(`${home}/Github/`));
+      if (github) return { home, parent: `${home}/Github` };
+      const group = String(item.group || '').split('/')[0];
+      if (group) return { home, parent: `${home}/${group}` };
+      return { home, parent: `${home}/Github` };
+    }
+  }
+  return { home: '', parent: '~/Github' };
+}
+
+function inferRepoSlug(raw: string, kind: 'url' | 'github'): string {
+  const trimmed = String(raw || '').trim().replace(/\/+$/, '').replace(/\.git$/i, '');
+  if (!trimmed) return kind === 'github' ? 'owner-repo' : 'repository';
+  const tail = trimmed.split('/').pop()?.split(':').pop() || 'repository';
+  return tail.replace(/[^A-Za-z0-9._-]/g, '-') || 'repository';
+}
+
+const ICON_BACK = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M12.5 8H3.5M7.5 4 3.5 8l4 4" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_NEW_PROJECT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2h7.5A2.5 2.5 0 0 1 21 8.5v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 6.5v11A2.5 2.5 0 0 0 5.5 20H11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15.5" cy="14.5" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="20" cy="19" r="2" stroke="currentColor" stroke-width="1.5"/><path d="M15.5 16.5V21M15.5 17.8c0-1 4.5-.6 4.5-1.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+const ICON_LOCAL_FOLDER = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2h7.5A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-11Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 10.5v5M9.5 13h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const ICON_SSH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="m7.5 10 3 2.5-3 2.5M12.5 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_GIT_URL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10.5 13.5a4.5 4.5 0 0 0 6.4.4l2.1-2.1a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/><path d="M13.5 10.5a4.5 4.5 0 0 0-6.4-.4L5 12.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>';
+const ICON_GITHUB = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.56 2.35 1.11 2.92.85.09-.66.35-1.11.63-1.36-2.22-.26-4.55-1.14-4.55-5.07 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.72 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.5.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.94-2.34 4.8-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2Z"/></svg>';
+const ICON_FOLDER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2h7.5A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-11Z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/></svg>';
+const ICON_UP = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M12.5 11.5h-5A1.5 1.5 0 0 1 6 10V3.5M6 3.5 3.5 6M6 3.5 8.5 6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+const SOURCES: readonly SourceOption[] = [
+  { id: 'new-project', title: 'New project', subtitle: 'Start a new Git repository from a name', icon: ICON_NEW_PROJECT },
+  { id: 'browse', title: 'Local folder', subtitle: 'Browse a folder on disk', icon: ICON_LOCAL_FOLDER },
+  { id: 'ssh-host', title: 'SSH Host', subtitle: 'Browse projects on mini or an SSH host', icon: ICON_SSH },
+  { id: 'git-url', title: 'Git URL', subtitle: 'Clone from a remote URL', icon: ICON_GIT_URL },
+  { id: 'github', title: 'GitHub repository', subtitle: 'Clone GitHub owner/repo', icon: ICON_GITHUB },
+];
 
 export function createWorkFolderPicker({
   api,
@@ -176,7 +234,8 @@ export function createWorkFolderPicker({
     if (dialog) return dialog;
     dialog = document.createElement('dialog');
     dialog.className = 'wfp-dialog';
-    dialog.setAttribute('aria-label', 'Choose a project folder');
+    dialog.tabIndex = -1;
+    dialog.setAttribute('aria-label', 'New work session');
     document.body.append(dialog);
     return dialog;
   };
@@ -189,28 +248,44 @@ export function createWorkFolderPicker({
   }
 
   async function pick({
-    title = 'Choose a folder on mini',
-    confirmLabel = 'Work here',
     initialFolders = [],
     allowScratch = true,
-    initialTab = 'repos',
+    initialTab = 'sources',
+    isRemote = false,
   }: PickWorkFolderOptions = {}): Promise<string | null> {
     if (activeResolve) finish(null);
 
     const dlg = ensureDialog();
     let folders: WorkFolderItem[] = Array.isArray(initialFolders) ? [...initialFolders] : [];
-    let tab: WorkFolderPickerTab = initialTab === 'ssh' ? 'ssh' : 'repos';
-    let repoQuery = '';
+    const inferred = inferHomeAndParent(folders);
+
+    let view: PickerView = initialTab === 'ssh' || initialTab === 'browse' || initialTab === 'ssh-host'
+      ? 'browse'
+      : initialTab === 'new-project' || initialTab === 'git-url' || initialTab === 'github'
+        ? initialTab
+        : 'sources';
+
+    // Root search state
+    let searchQuery = '';
     let activeIdx = 0;
 
-    // SSH browser state
-    let sshHost = 'mini';
-    let sshShowHidden = false;
-    let sshLoading = false;
-    let sshError = '';
-    let sshListing: SshDirListing | null = null; // { ok, host, via, home, path, parent, canWorkHere, isRepo, entries }
-    let sshFilter = '';
+    // Directory browser state (`browseSshHost === ''` means local or already-paired remote)
+    let browseSshHost = initialTab === 'ssh' || initialTab === 'ssh-host' ? 'mini' : '';
+    let browseReturnView: PickerView = 'sources';
+    let browsePickParent = false;
+    let browseLoading = false;
+    let browseError = '';
+    let browseListing: SshDirListing | null = null;
+    let browseFilter = '';
     let browseSeq = 0;
+    let browseActiveIdx = 0;
+
+    // Form views state (`new-project`, `git-url`, `github`)
+    let projectName = '';
+    let cloneTarget = '';
+    let destinationDir = inferred.parent;
+    let formError = '';
+    let submitting = false;
 
     return new Promise<string | null>(resolve => {
       activeResolve = resolve;
@@ -219,422 +294,722 @@ export function createWorkFolderPicker({
       dlg.replaceChildren();
       const shell = el('div', 'wfp-shell');
 
-      // Header
+      // Top header bar
       const header = el('div', 'wfp-header');
-      const headLeft = el('div', 'wfp-head-left');
-      headLeft.append(el('span', 'wfp-eyebrow', 'Work session folder'), el('h2', 'wfp-title', title));
-      const closeBtn = el('button', 'wfp-icon-btn', '×');
-      closeBtn.type = 'button';
-      closeBtn.setAttribute('aria-label', 'Close folder picker');
-      closeBtn.onclick = () => finish(null);
-      header.append(headLeft, closeBtn);
+      const backBtn = el('button', 'wfp-back-btn');
+      backBtn.type = 'button';
+      backBtn.setAttribute('aria-label', 'Back');
+      backBtn.innerHTML = ICON_BACK;
 
-      // Tabs
-      const tabs = el('div', 'wfp-tabs');
-      tabs.setAttribute('role', 'tablist');
-      const reposTabBtn = el('button', 'wfp-tab', 'Repos & Recent');
-      reposTabBtn.type = 'button';
-      reposTabBtn.setAttribute('role', 'tab');
-      const reposCount = el('span', 'wfp-tab-count', String(folders.length));
-      reposTabBtn.append(reposCount);
+      const headerMain = el('div', 'wfp-header-main');
+      const headerRight = el('div', 'wfp-header-right');
+      header.append(backBtn, headerMain, headerRight);
 
-      const sshTabBtn = el('button', 'wfp-tab', 'Browse mini (SSH)');
-      sshTabBtn.type = 'button';
-      sshTabBtn.setAttribute('role', 'tab');
-      tabs.append(reposTabBtn, sshTabBtn);
-
-      // Tab 1: Repos & Recent
-      const reposPanel = el('div', 'wfp-panel');
-      const searchWrap = el('div', 'wfp-search-wrap');
-      const searchInput = el('input', 'wfp-input');
+      // Search input (used on `sources`)
+      const searchInput = el('input', 'wfp-search-input');
       searchInput.type = 'search';
-      searchInput.placeholder = 'Search repos or folders on mini (e.g. flux, Lyra, Proton)…';
+      searchInput.placeholder = 'Search...';
       searchInput.autocomplete = 'off';
       searchInput.spellcheck = false;
-      searchWrap.append(searchInput);
 
-      const reposList = el('div', 'wfp-list');
-      reposPanel.append(searchWrap, reposList);
-
-      // Tab 2: Browse mini (SSH)
-      const sshPanel = el('div', 'wfp-panel');
-      sshPanel.hidden = true;
-
-      const sshTopBar = el('div', 'wfp-ssh-bar');
-      const sshStatusPill = el('span', 'wfp-status-pill', 'ssh · mini');
-      const sshHostInput = el('input', 'wfp-host-input');
+      const sshHostInput = el('input', 'wfp-ssh-host-input');
       sshHostInput.type = 'text';
-      sshHostInput.value = sshHost;
+      sshHostInput.autocomplete = 'off';
+      sshHostInput.spellcheck = false;
       sshHostInput.placeholder = 'mini';
-      sshHostInput.title = 'SSH host or alias (e.g. mini)';
-      const sshConnectBtn = el('button', 'wfp-quiet-btn', 'Refresh');
-      sshConnectBtn.type = 'button';
-      const hiddenToggle = el('label', 'wfp-check');
-      const hiddenBox = document.createElement('input');
-      hiddenBox.type = 'checkbox';
-      hiddenToggle.append(hiddenBox, document.createTextNode('Hidden'));
-      sshTopBar.append(sshStatusPill, sshHostInput, sshConnectBtn, hiddenToggle);
+      sshHostInput.setAttribute('aria-label', 'SSH host');
 
-      const quickRow = el('div', 'wfp-quick-row');
-      for (const [label, target] of [
-        ['~', '~'],
-        ['Github', '~/Github'],
-        ['Applications', '~/Github/Applications'],
-        ['Desktop', '~/Desktop'],
-        ['Documents', '~/Documents'],
-      ] as const) {
-        const chip = el('button', 'wfp-chip', label);
-        chip.type = 'button';
-        chip.onclick = () => void loadBrowse(target);
-        quickRow.append(chip);
-      }
+      const browsePathPill = el('span', 'wfp-path-title');
 
-      const crumbsRow = el('div', 'wfp-crumbs');
-      const sshFilterRow = el('div', 'wfp-search-wrap');
-      const sshFilterInput = el('input', 'wfp-input');
-      sshFilterInput.type = 'text';
-      sshFilterInput.placeholder = 'Filter folder names or type ~/path and press Enter…';
-      sshFilterInput.autocomplete = 'off';
-      sshFilterInput.spellcheck = false;
-      sshFilterRow.append(sshFilterInput);
+      const actionBtn = el('button', 'wfp-action-btn');
+      actionBtn.type = 'button';
 
-      const sshNotice = el('p', 'wfp-error');
-      sshNotice.hidden = true;
+      // Body
+      const body = el('div', 'wfp-body');
 
-      const sshList = el('div', 'wfp-list');
-      sshPanel.append(sshTopBar, quickRow, crumbsRow, sshFilterRow, sshNotice, sshList);
-
-      // Footer
+      // Footer bar
       const footer = el('div', 'wfp-footer');
-      const footerPath = el('div', 'wfp-footer-path', 'Select a folder to start');
-      const footerActions = el('div', 'wfp-footer-actions');
-      const scratchBtn = allowScratch ? el('button', 'wfp-quiet-btn', 'Fairy Scratch') : null;
-      if (scratchBtn) {
-        scratchBtn.type = 'button';
-        scratchBtn.onclick = () => finish('scratch');
-      }
-      const cancelBtn = el('button', 'wfp-quiet-btn', 'Cancel');
-      cancelBtn.type = 'button';
-      cancelBtn.onclick = () => finish(null);
-      const confirmBtn = el('button', 'wfp-primary-btn', confirmLabel);
-      confirmBtn.type = 'button';
-      confirmBtn.hidden = true;
-      confirmBtn.onclick = () => {
-        if (sshListing?.canWorkHere && sshListing.path) finish(sshListing.path);
-      };
-      if (scratchBtn) footerActions.append(scratchBtn);
-      footerActions.append(cancelBtn, confirmBtn);
-      footer.append(footerPath, footerActions);
+      const footerHints = el('div', 'wfp-hints');
+      footerHints.innerHTML =
+        '<span class="wfp-hint"><kbd>↑</kbd><kbd>↓</kbd><span>Navigate</span></span>'
+        + '<span class="wfp-hint"><kbd>Enter</kbd><span>Select</span></span>'
+        + '<span class="wfp-hint"><kbd>Backspace</kbd><span>Back</span></span>'
+        + '<span class="wfp-hint"><kbd>Esc</kbd><span>Close</span></span>';
 
-      shell.append(header, tabs, reposPanel, sshPanel, footer);
+      const finderBtn = el('button', 'wfp-footer-link', 'Open in Finder');
+      finderBtn.type = 'button';
+      const footerTag = el('span', 'wfp-footer-tag');
+      footerTag.hidden = true;
+      footer.append(footerHints, finderBtn, footerTag);
+
+      shell.append(header, body, footer);
       dlg.append(shell);
 
-      function renderedFlatItems(): RenderedFlatItems {
-        const filtered = filterWorkFolders(folders, repoQuery);
-        if (repoQuery.trim()) return { unified: filtered, recent: [], repos: [] };
-        const { recent, repos } = groupWorkFolders(filtered);
-        return { unified: null, recent, repos };
-      }
+      type RowAction = () => void | Promise<void>;
+      let currentRowActions: RowAction[] = [];
 
-      function renderRepos(): void {
-        reposCount.textContent = String(folders.length);
-        const { unified, recent, repos } = renderedFlatItems();
-        const flat = unified ? unified : [...recent, ...repos];
-        if (!flat.length) activeIdx = 0;
-        else activeIdx = Math.max(0, Math.min(activeIdx, flat.length - 1));
+      const closePicker = (value: string | null): void => {
+        if (closed) return;
+        closed = true;
+        document.removeEventListener('keydown', onKeyDown, true);
+        finish(value);
+      };
 
-        const makeRow = (item: WorkFolderItem, idx: number): HTMLButtonElement => {
-          const row = el('button', `wfp-row${idx === activeIdx ? ' is-active' : ''}`);
+      const homeBase = (): string => browseListing?.home || inferred.home;
+
+      const setActionButton = (label: string, kbdText: string, disabled: boolean, handler: () => void): void => {
+        headerRight.replaceChildren();
+        actionBtn.replaceChildren(el('span', '', label));
+        if (kbdText) {
+          const kbd = el('kbd', 'wfp-btn-kbd', kbdText);
+          actionBtn.append(kbd);
+        }
+        actionBtn.disabled = disabled || submitting;
+        actionBtn.onclick = handler;
+        headerRight.append(actionBtn);
+      };
+
+      const setActiveIndex = (idx: number, container: HTMLElement | null, isBrowse = false): void => {
+        if (isBrowse) browseActiveIdx = idx;
+        else activeIdx = idx;
+        if (!container) return;
+        let activeRow: HTMLElement | null = null;
+        for (const node of container.querySelectorAll<HTMLElement>('[data-index]')) {
+          const hit = Number(node.dataset.index) === idx;
+          node.classList.toggle('is-active', hit);
+          if (hit) activeRow = node;
+        }
+        activeRow?.scrollIntoView({ block: 'nearest' });
+      };
+
+      const renderSourcesView = (): void => {
+        headerMain.replaceChildren(searchInput);
+        headerRight.replaceChildren();
+        backBtn.classList.toggle('is-root', true);
+        backBtn.title = 'Close';
+        finderBtn.hidden = true;
+        footerTag.hidden = true;
+
+        const q = searchQuery.trim().toLowerCase();
+        const visibleSources = q
+          ? SOURCES.filter(s => s.title.toLowerCase().includes(q) || s.subtitle.toLowerCase().includes(q))
+          : [...SOURCES];
+
+        const allRecent = q
+          ? filterWorkFolders(folders, q)
+          : folders.filter(f => f.default || f.recent || f.source === 'recent').slice(0, 6);
+        const recentToShow = allRecent.slice(0, q ? 20 : 6);
+
+        currentRowActions = [];
+        body.replaceChildren();
+
+        const list = el('div', 'wfp-list');
+        if (visibleSources.length) {
+          list.append(el('div', 'wfp-section-label', 'Sources'));
+          for (const source of visibleSources) {
+            const idx = currentRowActions.length;
+            const action: RowAction = () => openSource(source.id);
+            currentRowActions.push(action);
+
+            const row = el('button', 'wfp-source-row');
+            row.type = 'button';
+            row.dataset.index = String(idx);
+
+            const icon = el('span', 'wfp-row-icon');
+            icon.innerHTML = source.icon;
+            const copy = el('div', 'wfp-row-copy');
+            copy.append(
+              el('div', 'wfp-row-title', source.title),
+              el('div', 'wfp-row-sub', source.subtitle),
+            );
+            row.append(icon, copy);
+            row.onmouseenter = () => setActiveIndex(idx, list, false);
+            row.onclick = () => void action();
+            list.append(row);
+          }
+        }
+
+        if (recentToShow.length) {
+          list.append(el('div', 'wfp-section-label', q ? 'Matching folders' : 'Recent'));
+          for (const folder of recentToShow) {
+            const idx = currentRowActions.length;
+            const action: RowAction = () => closePicker(folder.path);
+            currentRowActions.push(action);
+
+            const row = el('button', 'wfp-dir-row');
+            row.type = 'button';
+            row.dataset.index = String(idx);
+
+            const icon = el('span', 'wfp-dir-icon');
+            icon.innerHTML = ICON_FOLDER;
+            const nameText = folder.name || folder.path.split('/').filter(Boolean).at(-1) || folder.path;
+            const name = el('span', 'wfp-dir-name', nameText);
+            const pathHint = el('span', 'wfp-dir-path', abbreviateHome(folder.path, homeBase()).replace(/\/$/, ''));
+            row.append(icon, name, pathHint);
+            row.onmouseenter = () => setActiveIndex(idx, list, false);
+            row.onclick = () => void action();
+            list.append(row);
+          }
+        }
+
+        if (allowScratch && !q) {
+          const idx = currentRowActions.length;
+          const action: RowAction = () => closePicker('scratch');
+          currentRowActions.push(action);
+          const row = el('button', 'wfp-dir-row');
           row.type = 'button';
-          row.title = item.path;
+          row.dataset.index = String(idx);
+          const icon = el('span', 'wfp-dir-icon');
+          icon.innerHTML = ICON_LOCAL_FOLDER;
+          row.append(icon, el('span', 'wfp-dir-name', 'Fairy Scratch'), el('span', 'wfp-dir-path', 'Temporary sandbox'));
+          row.onmouseenter = () => setActiveIndex(idx, list, false);
+          row.onclick = () => void action();
+          list.append(row);
+        }
 
-          const icon = el('span', 'wfp-row-icon');
-          icon.innerHTML = item.repo ? REPO_SVG : FOLDER_SVG;
+        if (!currentRowActions.length) {
+          list.append(el('div', 'wfp-empty', 'No matching sources or folders.'));
+        }
 
-          const main = el('span', 'wfp-row-main');
-          const titleLine = el('span', 'wfp-row-title');
-          titleLine.append(el('span', 'wfp-row-name', item.name || item.path));
-          if (item.group) titleLine.append(el('span', 'wfp-row-group', item.group));
-          main.append(titleLine, el('span', 'wfp-row-path', item.path));
+        if (activeIdx >= currentRowActions.length) activeIdx = Math.max(0, currentRowActions.length - 1);
+        for (const node of list.querySelectorAll<HTMLElement>('[data-index]')) {
+          node.classList.toggle('is-active', Number(node.dataset.index) === activeIdx);
+        }
 
-          const badges = el('span', 'wfp-row-badges');
-          if (item.default) badges.append(el('span', 'wfp-pill is-accent', 'default'));
-          else if (item.recent || item.source === 'recent') badges.append(el('span', 'wfp-pill', 'recent'));
-          if (item.repo) badges.append(el('span', 'wfp-pill is-repo', 'git'));
+        body.append(list);
+      };
 
-          row.append(icon, main, badges);
-          row.onclick = () => finish(item.path);
-          return row;
+      const renderBrowseView = (): void => {
+        backBtn.classList.toggle('is-root', false);
+        backBtn.title = 'Back to sources';
+        const usingSsh = Boolean(browseSshHost);
+        finderBtn.hidden = usingSsh || isRemote || browsePickParent || typeof api?.workPickNativeFolder !== 'function';
+        footerTag.hidden = !usingSsh;
+        if (usingSsh) {
+          footerTag.textContent = browseListing?.via && browseListing.via !== 'local'
+            ? `SSH · ${browseListing.host || browseSshHost}`
+            : `SSH · ${browseSshHost}`;
+        }
+
+        const displayPath = browseListing?.path
+          ? abbreviateHome(browseListing.path, browseListing.home)
+          : '~/';
+        browsePathPill.textContent = displayPath;
+
+        if (usingSsh) {
+          sshHostInput.value = browseSshHost;
+          const sep = el('span', 'wfp-ssh-sep', ':');
+          headerMain.replaceChildren(sshHostInput, sep, browsePathPill);
+        } else {
+          headerMain.replaceChildren(browsePathPill);
+        }
+        if (browseFilter) {
+          const filterBadge = el('span', 'wfp-filter-pill', `/${browseFilter}`);
+          headerMain.append(filterBadge);
+        }
+
+        const currentTarget = browseListing?.path || '';
+        const canAddCurrent = browsePickParent
+          ? Boolean(currentTarget)
+          : Boolean(currentTarget && browseListing?.canWorkHere);
+        setActionButton(
+          browsePickParent ? 'Use folder' : 'Add',
+          '⌘ Enter',
+          !canAddCurrent || browseLoading,
+          () => {
+            if (!canAddCurrent) return;
+            if (browsePickParent) {
+              destinationDir = currentTarget;
+              browsePickParent = false;
+              view = browseReturnView;
+              render();
+              return;
+            }
+            closePicker(currentTarget);
+          },
+        );
+
+        currentRowActions = [];
+        body.replaceChildren();
+
+        if (browseError) {
+          body.append(el('div', 'wfp-error', browseError));
+        }
+
+        const list = el('div', 'wfp-list');
+        list.append(el('div', 'wfp-section-label', usingSsh ? `Directories on ${browseSshHost}` : 'Directories'));
+
+        // Parent `..` row
+        const parentIdx = currentRowActions.length;
+        const goUp: RowAction = () => {
+          if (browseListing?.parent) {
+            void loadBrowseDir(browseListing.parent, browseSshHost);
+          } else {
+            browsePickParent = false;
+            view = browseReturnView;
+            render();
+            if (view === 'sources') queueMicrotask(() => searchInput.focus());
+          }
+        };
+        currentRowActions.push(goUp);
+
+        const upRow = el('button', 'wfp-dir-row');
+        upRow.type = 'button';
+        upRow.dataset.index = String(parentIdx);
+        const upIcon = el('span', 'wfp-dir-icon wfp-dir-icon-up');
+        upIcon.innerHTML = ICON_UP;
+        upRow.append(upIcon, el('span', 'wfp-dir-name', '..'));
+        upRow.onmouseenter = () => setActiveIndex(parentIdx, list, true);
+        upRow.onclick = () => void goUp();
+        list.append(upRow);
+
+        if (browseLoading && !browseListing?.entries?.length) {
+          list.append(el('div', 'wfp-empty', usingSsh ? `Connecting to ${browseSshHost}…` : 'Loading directories…'));
+        } else {
+          const filter = browseFilter.trim().toLowerCase();
+          const entries = (browseListing?.entries || []).filter(entry =>
+            !filter || entry.name.toLowerCase().includes(filter));
+
+          if (!entries.length) {
+            list.append(el('div', 'wfp-empty', filter ? 'No matching subdirectories.' : 'No subdirectories in this folder.'));
+          } else {
+            for (const entry of entries) {
+              const idx = currentRowActions.length;
+              const enterDir: RowAction = () => { void loadBrowseDir(entry.path, browseSshHost); };
+              currentRowActions.push(enterDir);
+
+              const row = el('button', 'wfp-dir-row');
+              row.type = 'button';
+              row.dataset.index = String(idx);
+
+              const icon = el('span', 'wfp-dir-icon');
+              icon.innerHTML = ICON_FOLDER;
+              const name = el('span', 'wfp-dir-name', entry.name);
+              row.append(icon, name);
+
+              if (entry.isRepo) {
+                row.append(el('span', 'wfp-git-tag', 'git'));
+              }
+
+              row.onmouseenter = () => setActiveIndex(idx, list, true);
+              row.onclick = () => void enterDir();
+              list.append(row);
+            }
+          }
+        }
+
+        if (browseActiveIdx >= currentRowActions.length) browseActiveIdx = Math.max(0, currentRowActions.length - 1);
+        for (const node of list.querySelectorAll<HTMLElement>('[data-index]')) {
+          node.classList.toggle('is-active', Number(node.dataset.index) === browseActiveIdx);
+        }
+
+        body.append(list);
+        if (document.activeElement !== sshHostInput) {
+          queueMicrotask(() => dlg.focus({ preventScroll: true }));
+        }
+      };
+
+      const renderFormView = (kind: 'new-project' | 'git-url' | 'github'): void => {
+        backBtn.classList.toggle('is-root', false);
+        backBtn.title = 'Back to sources';
+        finderBtn.hidden = true;
+        footerTag.hidden = true;
+        currentRowActions = [];
+
+        const titles = {
+          'new-project': 'New project',
+          'git-url': 'Git URL',
+          github: 'GitHub repository',
+        } as const;
+        headerMain.replaceChildren(el('span', 'wfp-path-title', titles[kind]));
+
+        const submitLabel = kind === 'new-project'
+          ? (submitting ? 'Creating…' : 'Create')
+          : (submitting ? 'Cloning…' : 'Clone');
+        const primaryValue = kind === 'new-project' ? projectName : cloneTarget;
+
+        const form = el('form', 'wfp-form');
+        const primaryField = el('div', 'wfp-field');
+        const primaryLabel = el('label', 'wfp-field-label', kind === 'new-project'
+          ? 'Project name'
+          : kind === 'github'
+            ? 'GitHub repository'
+            : 'Repository URL');
+        const primaryInput = el('input', 'wfp-field-input');
+        primaryInput.type = 'text';
+        primaryInput.autocomplete = 'off';
+        primaryInput.spellcheck = false;
+        primaryInput.placeholder = kind === 'new-project'
+          ? 'my-project'
+          : kind === 'github'
+            ? 'owner/repo'
+            : 'https://github.com/owner/repo.git';
+        primaryInput.value = primaryValue;
+        primaryField.append(primaryLabel, primaryInput);
+
+        const destField = el('div', 'wfp-field');
+        destField.append(el('label', 'wfp-field-label', 'Location'));
+        const destRow = el('div', 'wfp-dest-row');
+        const destInput = el('input', 'wfp-field-input');
+        destInput.type = 'text';
+        destInput.autocomplete = 'off';
+        destInput.spellcheck = false;
+        destInput.placeholder = '~/Github';
+        destInput.value = destinationDir;
+
+        const chooseDestBtn = el('button', 'wfp-choose-btn', 'Browse…');
+        chooseDestBtn.type = 'button';
+        chooseDestBtn.onclick = () => {
+          browseReturnView = kind;
+          browsePickParent = true;
+          browseSshHost = '';
+          browseFilter = '';
+          browseActiveIdx = 0;
+          view = 'browse';
+          render();
+          void loadBrowseDir(destinationDir, '');
+        };
+        destRow.append(destInput, chooseDestBtn);
+        destField.append(destRow);
+
+        const slug = kind === 'new-project'
+          ? (projectName.trim() || 'my-project')
+          : inferRepoSlug(cloneTarget, kind === 'github' ? 'github' : 'url');
+        const cleanDest = (destinationDir.trim() || '~/Github').replace(/\/+$/, '');
+        const preview = el('div', 'wfp-preview', `Creates ${cleanDest}/${slug}`);
+
+        const doSubmit = async (): Promise<void> => {
+          if (submitting) return;
+          formError = '';
+          const val = (kind === 'new-project' ? projectName : cloneTarget).trim();
+          const parent = destinationDir.trim() || undefined;
+          if (!val) {
+            formError = kind === 'new-project'
+              ? 'Enter a project name.'
+              : kind === 'github'
+                ? 'Enter a GitHub repository as owner/repo.'
+                : 'Enter a Git repository URL.';
+            renderFormView(kind);
+            return;
+          }
+          submitting = true;
+          renderFormView(kind);
+          try {
+            const res = kind === 'new-project'
+              ? await api?.workCreateProject?.({ name: val, parentDir: parent })
+              : await api?.workCloneRepo?.({ target: val, kind: kind === 'github' ? 'github' : 'url', parentDir: parent });
+            if (!res?.path) throw new Error('Operation did not return a project path.');
+            closePicker(res.path);
+          } catch (err) {
+            formError = errorMessage(err);
+            submitting = false;
+            renderFormView(kind);
+          }
         };
 
-        const frag = document.createDocumentFragment();
-        if (!flat.length) {
-          const empty = el('div', 'wfp-empty');
-          empty.append(el('p', '', repoQuery.trim()
-            ? `No matching repositories found for “${repoQuery.trim()}”.`
-            : 'No repositories found automatically in ~/Github.'));
-          if (api?.miniBrowseDir) {
-            const jumpSsh = el('button', 'wfp-primary-btn', 'Browse mini via SSH →');
-            jumpSsh.type = 'button';
-            jumpSsh.onclick = () => switchTab('ssh');
-            empty.append(jumpSsh);
-          }
-          frag.append(empty);
-        } else if (unified) {
-          unified.forEach((item, idx) => frag.append(makeRow(item, idx)));
-        } else {
-          let cursor = 0;
-          if (recent.length) {
-            frag.append(el('div', 'wfp-section-label', `Default & recent (${recent.length})`));
-            for (const item of recent) frag.append(makeRow(item, cursor++));
-          }
-          if (repos.length) {
-            frag.append(el('div', 'wfp-section-label', `Repositories on mini (${repos.length})`));
-            for (const item of repos) frag.append(makeRow(item, cursor++));
-          }
+        primaryInput.oninput = () => {
+          if (kind === 'new-project') projectName = primaryInput.value;
+          else cloneTarget = primaryInput.value;
+          formError = '';
+          const nextSlug = kind === 'new-project'
+            ? (projectName.trim() || 'my-project')
+            : inferRepoSlug(cloneTarget, kind === 'github' ? 'github' : 'url');
+          const base = (destinationDir.trim() || '~/Github').replace(/\/+$/, '');
+          preview.textContent = `Creates ${base}/${nextSlug}`;
+          actionBtn.disabled = !primaryInput.value.trim() || submitting;
+        };
+        destInput.oninput = () => {
+          destinationDir = destInput.value;
+          formError = '';
+          const nextSlug = kind === 'new-project'
+            ? (projectName.trim() || 'my-project')
+            : inferRepoSlug(cloneTarget, kind === 'github' ? 'github' : 'url');
+          const base = (destinationDir.trim() || '~/Github').replace(/\/+$/, '');
+          preview.textContent = `Creates ${base}/${nextSlug}`;
+        };
+
+        form.onsubmit = event => {
+          event.preventDefault();
+          void doSubmit();
+        };
+
+        setActionButton(submitLabel, '⌘ Enter', !primaryValue.trim(), () => void doSubmit());
+
+        form.append(primaryField, destField, preview);
+        if (formError) form.append(el('div', 'wfp-error', formError));
+
+        body.replaceChildren(form);
+        queueMicrotask(() => {
+          primaryInput.focus();
+          primaryInput.setSelectionRange(primaryInput.value.length, primaryInput.value.length);
+        });
+      };
+
+      const render = (): void => {
+        if (view === 'sources') {
+          renderSourcesView();
+          return;
         }
-
-        reposList.replaceChildren(frag);
-        reposList.querySelector('.wfp-row.is-active')?.scrollIntoView({ block: 'nearest' });
-      }
-
-      function renderSsh(): void {
-        sshHostInput.disabled = sshLoading;
-        sshConnectBtn.disabled = sshLoading;
-        sshConnectBtn.textContent = sshLoading ? 'Loading…' : 'Refresh';
-
-        if (sshLoading) {
-          sshStatusPill.className = 'wfp-status-pill is-loading';
-          sshStatusPill.textContent = `connecting · ${sshHost || 'mini'}`;
-        } else if (sshError) {
-          sshStatusPill.className = 'wfp-status-pill is-error';
-          sshStatusPill.textContent = `error · ${sshHost || 'mini'}`;
-        } else if (sshListing) {
-          sshStatusPill.className = 'wfp-status-pill is-ok';
-          const viaLabel = sshListing.via === 'ssh-tailscale' ? 'tailscale ssh' : sshListing.via === 'local' ? 'local' : 'ssh';
-          sshStatusPill.textContent = `${viaLabel} · ${sshListing.host || sshHost || 'mini'}`;
+        if (view === 'browse') {
+          renderBrowseView();
+          return;
         }
+        renderFormView(view);
+      };
 
-        if (sshError) {
-          sshNotice.textContent = sshError;
-          sshNotice.hidden = false;
-        } else {
-          sshNotice.hidden = true;
-        }
-
-        // Breadcrumbs
-        crumbsRow.replaceChildren();
-        const listing = sshListing;
-        if (listing?.path) {
-          if (listing.parent) {
-            const parentPath = listing.parent;
-            const up = el('button', 'wfp-crumb is-up', '↑');
-            up.type = 'button';
-            up.title = 'Parent folder';
-            up.onclick = () => void loadBrowse(parentPath);
-            crumbsRow.append(up);
-          }
-          const crumbs = buildPathBreadcrumbs(listing.path, listing.home);
-          crumbs.forEach((c, idx) => {
-            if (idx > 0) crumbsRow.append(el('span', 'wfp-crumb-sep', '/'));
-            const b = el('button', `wfp-crumb${idx === crumbs.length - 1 ? ' is-current' : ''}`, c.label);
-            b.type = 'button';
-            b.onclick = () => void loadBrowse(c.path);
-            crumbsRow.append(b);
-          });
-        }
-
-        // Entries
-        const entries = Array.isArray(listing?.entries) ? listing.entries : [];
-        const q = sshFilter.trim().toLowerCase();
-        const visible = q && !q.startsWith('/') && !q.startsWith('~')
-          ? entries.filter(e => e.name.toLowerCase().includes(q))
-          : entries;
-
-        const frag = document.createDocumentFragment();
-        if (!listing && sshLoading) {
-          frag.append(el('div', 'wfp-empty', `Connecting to ${sshHost || 'mini'} via SSH…`));
-        } else if (!listing && !sshError) {
-          frag.append(el('div', 'wfp-empty', 'Enter an SSH host above and click Refresh.'));
-        } else if (listing && !visible.length) {
-          frag.append(el('div', 'wfp-empty', q
-            ? `No subfolders matching “${sshFilter.trim()}” inside ${listing.path}.`
-            : 'No subfolders inside this directory.'));
-        } else {
-          for (const entry of visible) {
-            const row = el('div', 'wfp-dir-row');
-            const openBtn = el('button', 'wfp-dir-open');
-            openBtn.type = 'button';
-            openBtn.title = `Open ${entry.path}`;
-            const icon = el('span', 'wfp-row-icon');
-            icon.innerHTML = entry.isRepo ? REPO_SVG : FOLDER_SVG;
-            openBtn.append(icon, el('span', 'wfp-row-name', entry.name));
-            if (entry.isRepo) openBtn.append(el('span', 'wfp-pill is-repo', 'git'));
-            openBtn.onclick = () => {
-              sshFilter = '';
-              sshFilterInput.value = '';
-              void loadBrowse(entry.path);
-            };
-
-            const selectBtn = el('button', 'wfp-pick-btn', 'Select');
-            selectBtn.type = 'button';
-            selectBtn.onclick = () => finish(entry.path);
-
-            row.append(openBtn, selectBtn);
-            frag.append(row);
-          }
-        }
-        sshList.replaceChildren(frag);
-
-        // Footer button state on SSH tab
-        if (tab === 'ssh') {
-          confirmBtn.hidden = false;
-          if (listing?.path) {
-            const leaf = listing.path.split('/').filter(Boolean).at(-1) || listing.path;
-            footerPath.textContent = listing.canWorkHere
-              ? listing.path
-              : `${listing.path} · open a project folder inside ~`;
-            confirmBtn.disabled = !listing.canWorkHere || sshLoading;
-            confirmBtn.textContent = listing.canWorkHere ? `${confirmLabel} (${leaf})` : confirmLabel;
-          } else {
-            footerPath.textContent = 'Browse your home folders on mini over SSH';
-            confirmBtn.disabled = true;
-            confirmBtn.textContent = confirmLabel;
-          }
-        } else {
-          confirmBtn.hidden = true;
-          footerPath.textContent = `${folders.length} known repos & recent folders`;
-        }
-      }
-
-      async function loadBrowse(pathOverride?: string): Promise<void> {
+      async function loadBrowseDir(targetPath = '', host = browseSshHost): Promise<void> {
         if (!api?.miniBrowseDir) {
-          sshError = 'Folder browsing requires the desktop app.';
-          renderSsh();
+          browseError = 'Directory browser is unavailable.';
+          browseLoading = false;
+          renderBrowseView();
           return;
         }
         const seq = ++browseSeq;
-        const targetPath = pathOverride !== undefined ? pathOverride : (sshListing?.path || '');
-        sshHost = sshHostInput.value.trim() || 'mini';
-        sshLoading = true;
-        sshError = '';
-        renderSsh();
+        browseSshHost = host;
+        browseLoading = true;
+        browseError = '';
+        browseFilter = '';
+        browseActiveIdx = 0;
+        renderBrowseView();
         try {
-          const res = await api.miniBrowseDir({ path: targetPath, host: sshHost, showHidden: sshShowHidden });
+          const listing = await api.miniBrowseDir({
+            path: targetPath,
+            ...(host ? { host } : {}),
+            showHidden: false,
+          });
           if (closed || seq !== browseSeq) return;
-          sshListing = res ?? null;
-          if (res?.host && !sshHostInput.value.trim()) sshHostInput.value = res.host;
-          sshError = '';
-        } catch (err: unknown) {
+          if (listing && listing.ok === false) {
+            browseLoading = false;
+            browseError = listing.error || `Could not browse ${host || 'directory'}.`;
+            renderBrowseView();
+            return;
+          }
+          browseListing = listing || null;
+          browseLoading = false;
+          browseActiveIdx = (listing?.entries?.length || 0) > 0 ? 1 : 0;
+          renderBrowseView();
+        } catch (err) {
           if (closed || seq !== browseSeq) return;
-          sshError = errorMessage(err).replace(/Error invoking remote method '[^']+': Error: /, '');
-        } finally {
-          if (!closed && seq === browseSeq) {
-            sshLoading = false;
-            renderSsh();
+          browseLoading = false;
+          browseError = errorMessage(err);
+          onError(browseError);
+          renderBrowseView();
+        }
+      }
+
+      const openSource = (id: SourceOption['id']): void => {
+        if (id === 'browse' || id === 'ssh-host') {
+          const nextHost = id === 'ssh-host' ? 'mini' : '';
+          const hostChanged = nextHost !== browseSshHost;
+          browseReturnView = 'sources';
+          browsePickParent = false;
+          browseSshHost = nextHost;
+          if (hostChanged) browseListing = null;
+          view = 'browse';
+          render();
+          if (!browseListing || hostChanged) void loadBrowseDir('', nextHost);
+          return;
+        }
+        formError = '';
+        view = id;
+        render();
+      };
+
+      sshHostInput.onkeydown = event => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          const nextHost = sshHostInput.value.trim() || 'mini';
+          browseSshHost = nextHost;
+          browseListing = null;
+          dlg.focus({ preventScroll: true });
+          void loadBrowseDir('', nextHost);
+        } else if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          event.stopPropagation();
+          dlg.focus({ preventScroll: true });
+        }
+      };
+
+      backBtn.onclick = () => {
+        if (submitting) return;
+        if (view === 'sources') {
+          closePicker(null);
+          return;
+        }
+        if (view === 'browse') {
+          if (browsePickParent) {
+            browsePickParent = false;
+            view = browseReturnView;
+            render();
+            return;
+          }
+          view = 'sources';
+          render();
+          queueMicrotask(() => searchInput.focus());
+          return;
+        }
+        view = 'sources';
+        render();
+        queueMicrotask(() => searchInput.focus());
+      };
+
+      finderBtn.onclick = async () => {
+        if (!api?.workPickNativeFolder) return;
+        try {
+          const picked = await api.workPickNativeFolder({ defaultPath: browseListing?.path || destinationDir });
+          if (picked) closePicker(picked);
+        } catch (err) {
+          browseError = errorMessage(err);
+          renderBrowseView();
+        }
+      };
+
+      searchInput.oninput = () => {
+        searchQuery = searchInput.value;
+        activeIdx = 0;
+        renderSourcesView();
+      };
+
+      function onKeyDown(event: KeyboardEvent): void {
+        if (closed || !dlg.open) return;
+
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closePicker(null);
+          return;
+        }
+
+        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!actionBtn.disabled) actionBtn.click();
+          return;
+        }
+
+        const active = document.activeElement;
+        const inHostInput = active === sshHostInput;
+        const inFormInput = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+
+        if (view === 'sources') {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (currentRowActions.length) {
+              setActiveIndex((activeIdx + 1) % currentRowActions.length, body.querySelector('.wfp-list'), false);
+            }
+            return;
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (currentRowActions.length) {
+              setActiveIndex((activeIdx - 1 + currentRowActions.length) % currentRowActions.length, body.querySelector('.wfp-list'), false);
+            }
+            return;
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            const run = currentRowActions[activeIdx] || currentRowActions[0];
+            if (run) void run();
+            return;
+          }
+          if (event.key === 'Backspace' && !searchQuery) {
+            event.preventDefault();
+            event.stopPropagation();
+            closePicker(null);
+            return;
+          }
+        } else if (view === 'browse') {
+          if (inHostInput) return;
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (currentRowActions.length) {
+              setActiveIndex((browseActiveIdx + 1) % currentRowActions.length, body.querySelector('.wfp-list'), true);
+            }
+            return;
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (currentRowActions.length) {
+              setActiveIndex((browseActiveIdx - 1 + currentRowActions.length) % currentRowActions.length, body.querySelector('.wfp-list'), true);
+            }
+            return;
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            const run = currentRowActions[browseActiveIdx] || currentRowActions[0];
+            if (run) void run();
+            return;
+          }
+          if (event.key === 'Backspace') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (browseFilter) {
+              browseFilter = browseFilter.slice(0, -1);
+              browseActiveIdx = 0;
+              renderBrowseView();
+            } else if (browseListing?.parent) {
+              void loadBrowseDir(browseListing.parent, browseSshHost);
+            } else {
+              browsePickParent = false;
+              view = browseReturnView;
+              render();
+              if (view === 'sources') queueMicrotask(() => searchInput.focus());
+            }
+            return;
+          }
+          if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.length === 1 && !inFormInput) {
+            event.preventDefault();
+            browseFilter += event.key;
+            browseActiveIdx = 1;
+            renderBrowseView();
+          }
+        } else {
+          if (event.key === 'Backspace' && !inFormInput) {
+            event.preventDefault();
+            event.stopPropagation();
+            backBtn.click();
           }
         }
       }
 
-      function switchTab(next: WorkFolderPickerTab): void {
-        tab = next;
-        const isRepos = tab === 'repos';
-        reposTabBtn.setAttribute('aria-selected', String(isRepos));
-        sshTabBtn.setAttribute('aria-selected', String(!isRepos));
-        reposPanel.hidden = !isRepos;
-        sshPanel.hidden = isRepos;
-        if (isRepos) {
-          confirmBtn.hidden = true;
-          renderRepos();
-          searchInput.focus();
-        } else {
-          renderSsh();
-          if (!sshListing && !sshLoading) void loadBrowse('');
-          else sshFilterInput.focus();
-        }
+      document.addEventListener('keydown', onKeyDown, true);
+
+      dlg.addEventListener('cancel', event => {
+        event.preventDefault();
+        closePicker(null);
+      });
+
+      dlg.addEventListener('click', event => {
+        if (event.target === dlg) closePicker(null);
+      });
+
+      dlg.addEventListener('close', () => {
+        if (!closed) closePicker(null);
+      });
+
+      render();
+      dlg.showModal();
+      if (view === 'sources') {
+        queueMicrotask(() => searchInput.focus());
+      } else if (view === 'browse') {
+        void loadBrowseDir('', browseSshHost);
       }
 
-      reposTabBtn.onclick = () => switchTab('repos');
-      sshTabBtn.onclick = () => switchTab('ssh');
-
-      searchInput.oninput = () => {
-        repoQuery = searchInput.value;
-        activeIdx = 0;
-        renderRepos();
-      };
-      searchInput.onkeydown = event => {
-        const { unified, recent, repos } = renderedFlatItems();
-        const flat = unified ? unified : [...recent, ...repos];
-        if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          if (flat.length) { activeIdx = (activeIdx + 1) % flat.length; renderRepos(); }
-        } else if (event.key === 'ArrowUp') {
-          event.preventDefault();
-          if (flat.length) { activeIdx = (activeIdx - 1 + flat.length) % flat.length; renderRepos(); }
-        } else if (event.key === 'Enter' && flat.length) {
-          event.preventDefault();
-          finish(flat[activeIdx].path);
-        }
-      };
-
-      sshConnectBtn.onclick = () => void loadBrowse(sshListing?.path || '');
-      sshHostInput.onkeydown = event => {
-        if (event.key === 'Enter') { event.preventDefault(); void loadBrowse(sshListing?.path || ''); }
-      };
-      hiddenBox.onchange = () => {
-        sshShowHidden = hiddenBox.checked;
-        void loadBrowse(sshListing?.path || '');
-      };
-      sshFilterInput.oninput = () => {
-        sshFilter = sshFilterInput.value;
-        renderSsh();
-      };
-      sshFilterInput.onkeydown = event => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        const raw = sshFilterInput.value.trim();
-        if (raw.startsWith('/') || raw.startsWith('~')) {
-          sshFilter = '';
-          sshFilterInput.value = '';
-          void loadBrowse(raw);
-          return;
-        }
-        const entries = Array.isArray(sshListing?.entries) ? sshListing.entries : [];
-        const q = raw.toLowerCase();
-        const match = q ? entries.find(e => e.name.toLowerCase().includes(q)) : entries[0];
-        if (match) {
-          sshFilter = '';
-          sshFilterInput.value = '';
-          void loadBrowse(match.path);
-        } else if (sshListing?.canWorkHere) {
-          finish(sshListing.path ?? null);
-        }
-      };
-
-      dlg.onclose = () => {
-        closed = true;
-        if (activeResolve) {
-          const r = activeResolve;
-          activeResolve = null;
-          r(null);
-        }
-      };
-      dlg.onclick = event => {
-        if (event.target === dlg) finish(null);
-      };
-
-      switchTab(tab);
-      dlg.showModal();
-
-      // Background refresh of discovered repos from state() in case new repos were cloned recently.
       if (api?.state) {
-        void api.state().then(fresh => {
-          if (closed || !Array.isArray(fresh?.workFolders)) return;
-          folders = fresh.workFolders;
-          renderRepos();
-        }).catch((err: unknown) => {
-          if (!closed && !folders.length) onError(errorMessage(err));
-        });
+        void api.state().then(nextState => {
+          if (closed || !nextState) return;
+          if (Array.isArray(nextState.workFolders) && nextState.workFolders.length) {
+            folders = [...nextState.workFolders];
+            if (view === 'sources') renderSourcesView();
+          }
+        }).catch(() => {});
       }
     });
   }
